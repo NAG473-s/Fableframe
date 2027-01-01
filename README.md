@@ -24,13 +24,13 @@ The code creates the characters, props, set and card reliefs procedurally. The c
 
 ## The Sliding Boot
 
-[Shorts cover](films/The-Sliding-Boot-Cover.jpg) · [English subtitles](examples/sliding_boot/The-Sliding-Boot.en.srt) · [Shot plan](examples/sliding_boot/scene.py)
+[Watch the finished short](films/The-Sliding-Boot.mp4) · [Shorts cover](films/The-Sliding-Boot-Cover.jpg) · [English subtitles](examples/sliding_boot/The-Sliding-Boot.en.srt) · [Shot plan](examples/sliding_boot/scene.py)
 
 Same inputs, two replays. Can you spot the sliding boot?
 
 Brin and Tavi perform the same lunge in a training courtyard. After a 1.5-second teaser, the viewer sees each replay at full speed, then both at once. A slow-motion close-up reveals what happened at the chalk line. The final comparison holds the geometry still while a ruler measures the slip.
 
-The [motion script](examples/sliding_boot/motion.py) drives both rigs from one clock. The slow-motion shot evaluates that motion at one fifth speed. The [stacked cameras](fableframe/exposure.py) share shutter times, with lighting and focus rendered separately for each view. A single clean plate supplies all 63 frames of the hold.
+The [motion script](examples/sliding_boot/motion.py) drives both rigs from one clock. The slow-motion shot evaluates that motion at one fifth speed. The [stacked cameras](fableframe/exposure.py) share shutter times, with lighting and focus rendered separately for each view. A single clean plate supplies all 63 frames of the hold, [saving 1,116 exposure samples](benchmarks/README.md#the-sliding-boot-and-the-cost-of-a-freeze-frame).
 
 The film runs for 25.5 seconds at 1080 × 1920 and 24 fps. Its English narration, original score, ambience and effects were generated with OpenAI Sound and mixed in stereo at 48 kHz. The puzzle was inspired by [Matthew Lawson’s game development test](https://x.com/MatthewLaw96717/status/2139099695301763277).
 

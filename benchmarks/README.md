@@ -160,6 +160,39 @@ four levels. Per-frame RGB PSNR ranged from 70.26 to 87.28 dB. Inspect matching
 frames before mixing results. A matching source revision alone does not
 guarantee identical pixels on different machines.
 
+### The Sliding Boot and the cost of a freeze frame
+
+The [second short](../examples/sliding_boot/scene.py) runs for 612 frames at
+1080 × 1920 and 24 fps. Its comparison holds the same 3D view from frame 492
+through frame 554, inclusive. The title animation and measurement still
+advance on the output clock. All 63 frames use the same zero-shutter plate
+with 18 spatial samples. The renderer evaluates that plate once.
+
+| Work for the complete film | Without reuse | With plate reuse |
+| --- | ---: | ---: |
+| 3D plates | 612 | 550 |
+| Exposure samples | 7,245 | 6,129 |
+| Composited frames | 612 | 612 |
+
+This saves 1,116 exposure samples (15.4%). The sample count measures work
+scheduled. It does not predict elapsed time, since some samples draw two
+independently lit views and others use a single camera.
+
+The four-worker host supplied 89 final plates and the 32-worker host supplied
+461. Both ran the same renderer binary. A strict byte comparison on an early
+control frame stopped the first batch. Decoding the two PNGs at 18 seconds
+showed a one-level difference in a single 8-bit channel at 19 of 2,073,600
+pixels. The remaining pixels matched exactly. The resumed transfer checked
+each file against its sender’s SHA-256 digest and kept local plates wherever
+the queues overlapped.
+
+The finishing host composited the cached plates and wrote the MOV master
+and MP4 together in 99.87 seconds with four workers and MP4 quantizer 16.
+An independent decode recovered all 612 input RGB hashes and 1,224,000
+stereo PCM sample pairs from the master. The MP4 averaged 43.15 dB luma
+PSNR against the master. The decoded AAC mix aligned to the source with
+zero samples of delay.
+
 ### What changed
 
 - Each worker evaluates one frame at a time. Shared vertices are projected once per view.
