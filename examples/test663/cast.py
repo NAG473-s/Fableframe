@@ -179,13 +179,6 @@ def regalia():
         weight = gradient(abs(ear_mesh.vertices[:, 0]), 0.73, 1.015)
         sign = "R" if side < 0 else "L"
         ears[sign] = KING.skin(ear_mesh, {"ear." + sign: 1 - weight, "earTip." + sign: weight})
-        for j in range(3):
-            px = side * (0.093 + j * 0.101)
-            pz = 0.54 + 0.102 * (j % 2)
-            y = -0.894 * (1 - px * px - pz * pz) ** 0.5
-            parts.append(
-                ball((px, y, pz), (0.047, 0.021, 0.058), "9c52c7", M.SKIN, rot=(0, side * 17, 0))
-            )
     horns = merge(parts)
     parts = []
     # Crown with eight raised points and a garnet in the center.
@@ -267,20 +260,40 @@ def mane():
 def facial_skin(actor, mesh):
     """The lower face rotates about the jaw hinge with a soft transition at the cheeks."""
     pose = actor.pose
-    y, z = mesh.vertices[:, 1:3].T
-    jaw = gradient(z, -0.35, -0.84) * gradient(y, 0.12, -0.645)
+    x, y, z = mesh.vertices[:, :3].T
+    jaw = gradient(z, -0.40, -0.86) * gradient(y, 0.12, -0.645)
+    skin = mesh.vertices[:, 11] == M.SKIN
     bind = transform(pose.skeleton.bind[pose.skeleton.index["head"]], scale=actor.body.head_radius)
-    weights = {"head": 1 - jaw, "jaw": jaw}
+    chin = jaw * gradient(z, -0.72, -0.974) * gradient(abs(x), 0.46, 0.11) * 0.72
+    weights = {"jaw": jaw - chin, "chin": chin}
+    # Localized muscle rolls sit on top of the jaw and skull. Every shared
+    # edge receives identical weights, even when two patches have different UVs.
+    remaining = 1 - jaw
+
+    def add(name, strength):
+        influence = strength * remaining
+        weights[name] = influence
+        remaining[:] -= influence
+
     if not actor.king:
-        fringe = gradient(z, 0.19, 0.61) * gradient(y, -0.52, -0.96)
-        weights["head"] -= fringe
-        weights["fringe"] = fringe
+        fringe = gradient(z, 0.237, 0.61) * gradient(y, -0.52, -0.96) * (mesh.vertices[:, 11] == M.HAIR)
+        add("fringe", fringe)
+    front = skin * gradient(y, -0.24, -0.67)
+    nose_z = -0.253 if actor.king else -0.337
+    add("nose", 0.47 * front * np.exp(-((x / 0.132) ** 2) - ((z - nose_z) / 0.116) ** 2))
+    for side, sign in [(-1, ".R"), (1, ".L")]:
+        side_x = side * x
+        flush = np.exp(-(((side_x - 0.486) / 0.21) ** 2) - ((z + 0.314) / 0.118) ** 2)
+        add("cheek" + sign, front * 0.51 * flush)
+        wing = np.exp(-(((side_x - 0.105) / 0.058) ** 2) - ((z - nose_z + 0.043) / 0.052) ** 2)
+        add("nostril" + sign, front * 0.67 * wing)
+    weights["head"] = remaining
     return pose.skeleton.skin(mesh.moved(bind), weights).deform(pose)
 
 
 def character(actor, armored=False, bones=False):
     """Build the posed character and attach weapons to their solved wrists."""
-    a, p = actor.action, actor.pose
+    p = actor.pose
     parts = [(maul() if actor.king else sword()).moved(actor.weapon)]
     if not actor.king:
         parts.append(shield().moved(actor.shield))
@@ -302,11 +315,7 @@ def character(actor, armored=False, bones=False):
         )
     if armored:
         parts.extend([helmet().moved(actor.head), plume().moved(actor.head @ transform((0, 0, 1.275)))])
-    portrait = (
-        face(actor.king, mood=a.mood, gaze=a.gaze, speech=a.speech, blink=a.blink)
-        if armored or actor.king
-        else expression(a.blink, a.mood, a.gaze, a.speech)
-    )
+    portrait = face(actor) if actor.king else expression(actor, armored)
     parts.append(facial_skin(actor, portrait))
     return merge(parts)
 

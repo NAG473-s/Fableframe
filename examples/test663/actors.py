@@ -83,6 +83,9 @@ class Action:
     feet: tuple | None = None
     gaze: tuple = (0, 0)
     speech: float = 0.0
+    squint: tuple = (0, 0)
+    seal: float = 0
+    tongue: float = 0
     blink: float = 0.0
     mood: float = 0.5
     curl: float = 0.77
@@ -144,9 +147,9 @@ def animate(action, t, king=False):
         "pelvis": angles * (0.17, 0.17, 0.28),
         "jaw": (a.speech * (10.5 if king else 8.6), 0, 0),
         "tongue": (-10 * a.speech, 0, 0),
-        "tongueTip": (-15 * a.speech, 0, 0),
-        "lipTop": (6 * a.speech, 0, 0),
-        "lipBottom": (-7 * a.speech, 0, 0),
+        "tongueTip": (-15 * a.speech - 31 * a.tongue, 0, 0),
+        "lipTop": (6 * a.speech, 0, 13 * a.seal),
+        "lipBottom": (-7 * a.speech, 0, -13 * a.seal),
         "chin": (-6 * a.speech, 0, 0),
         "nose": (3 * a.mood, 0, 0),
     }
@@ -161,8 +164,9 @@ def animate(action, t, king=False):
         tension = a.mood - 0.5
         for bone, amount in (("browInner", 21), ("brow", 8), ("browOuter", -9)):
             turns[bone + "." + sign] = (amount * tension + side * a.pull * 7, 0, 0)
-        turns["lidTop." + sign] = (-57 * a.blink, 0, 0)
-        turns["lidBottom." + sign] = (27 * a.blink, 0, 0)
+        narrow = a.squint[0 if side < 0 else 1] * (1 - a.blink)
+        turns["lidTop." + sign] = (-57 * (a.blink + narrow * 0.47), 0, 0)
+        turns["lidBottom." + sign] = (27 * (a.blink + narrow), 0, 0)
         turns["cheek." + sign] = (12 * tension, 0, 0)
         turns["lipCorner." + sign] = (a.mood * (22 if king else -8), 0, 0)
         turns["lipUpper." + sign] = (6 * a.speech + 2 * a.pull * side, 0, 0)

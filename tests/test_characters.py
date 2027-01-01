@@ -100,3 +100,53 @@ class Fight(unittest.TestCase):
                     self.assertAlmostEqual(
                         actor.pose.point("ankle." + sign)[2], actor.body.ankle + step[2], places=5
                     )
+
+
+class Faces(unittest.TestCase):
+    def test_manual_pose_controls_the_visible_surface(self):
+        from examples.test663 import brin, faces
+        from fableframe import Material
+
+        for king in (False, True):
+            actor = animate(Action(speech=0.3), 1, king)
+            model = faces.face if king else brin.expression
+            before = model(actor).vertices
+            for joint in ["lipTop", "jaw", "lidTop.L", "browOuter.L", "eye.L"]:
+                actor = animate(Action(speech=0.3), 1, king)
+                actor.pose.turn(joint, (-23, 0, 9))
+                after = model(actor).vertices
+                self.assertEqual(len(before), len(after))
+                self.assertTrue(np.isfinite(after).all())
+                if joint == "eye.L":
+                    ids = after[:, 11] == Material.EYE
+                    self.assertGreater(np.abs(after[ids, 9:11] - before[ids, 9:11]).max(), 0.08)
+                else:
+                    self.assertGreater(np.abs(after[:, :3] - before[:, :3]).max(), 0.002)
+
+    def test_blink_hides_the_eyes(self):
+        from examples.test663 import brin, faces
+        from fableframe import Material
+
+        for king in (False, True):
+            actor = animate(Action(blink=1), 0, king)
+            m = (faces.face if king else brin.expression)(actor)
+            self.assertFalse((m.vertices[:, 11] == Material.EYE).any())
+
+    def test_buddy_closure(self):
+        from unittest.mock import patch
+
+        from examples.test663 import story
+        from examples.test663.faces import portrait, sculpt
+        from examples.test663.features import FacePose, mouth
+
+        def opening(t):
+            with patch.object(story, "character", lambda actor: actor):
+                actor = story.reward(t)[0]
+            rim = portrait()[-1]
+            lips = mouth(FacePose(actor), rim, sculpt)[0]
+            edge = lips.vertices[: len(rim.u)]
+            return edge[rim.v.argmax(), 2] - edge[rim.v.argmin(), 2]
+
+        self.assertGreater(opening(17.25), 0.25)
+        self.assertLess(opening(18.06), 0.01)
+        self.assertGreater(opening(18.21), 0.23)

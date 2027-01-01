@@ -1,179 +1,116 @@
 # SPDX-License-Identifier: LicenseRef-Fableframe-Production
-"""Shared facial rig. One unit is the radius of the head."""
+"""King Mallow's deep eye sockets, high cheekbones and smiling muzzle."""
 
 from functools import lru_cache
 
 import numpy as np
 
 from fableframe.geometry import Material as M
-from fableframe.geometry import merge, rgb, surface, tube, xyz
+from fableframe.geometry import ball, merge, rgb, spline, surface, xyz
+
+from .features import FacePose, blend, brow, bump, mouth, open_features, orbital
+
+PROFILE = spline(
+    [
+        (-1.025, 0.01, 0.01, -0.18),
+        (-0.98, 0.342, 0.314, -0.189),
+        (-0.899, 0.531, 0.448, -0.128),
+        (-0.772, 0.716, 0.602, -0.085),
+        (-0.611, 0.876, 0.717, -0.036),
+        (-0.412, 0.961, 0.822, -0.005),
+        (-0.144, 0.993, 0.884, 0.002),
+        (0.115, 0.96, 0.881, 0.024),
+        (0.343, 0.904, 0.82, 0.039),
+        (0.63, 0.78, 0.712, 0.058),
+        (0.821, 0.593, 0.534, 0.058),
+        (0.98, 0.288, 0.269, 0.032),
+        (1.02, 0.007, 0.007, 0.012),
+    ],
+    320,
+)
 
 
-def bump(x, z, x0, z0, a, b):
-    return np.exp(-(((x - x0) / a) ** 2) - ((z - z0) / b) ** 2)
+def shape(z):
+    return [np.interp(z, PROFILE[:, 0], col) for col in PROFILE.T[1:]]
 
 
-def depth(x, z, monster):
-    front = 0.895 * np.sqrt(np.maximum(0.001, 1 - x * x - z * z))
-    nose = (0.09 if monster else 0.16) * bump(x, z, 0, -0.235, 0.133, 0.107)
-    nose += 0.048 * bump(x, z, 0, -0.083, 0.095, 0.23)
-    cheek = 0.054 * bump(abs(x), z, 0.46, -0.32, 0.26, 0.23)
-    chin = 0.08 * bump(x, z, 0, -0.59, 0.48, 0.36)
-    return front + nose + cheek + chin
+def sculpt(x, z):
+    width, r, off = shape(z)
+    a = abs(x)
+    front = r * np.sqrt(1 - np.minimum(0.9999999, a / width) ** 2.32) - off
+    ridge = 0.075 * bump(a, z, 0.377, 0.238, 0.287, 0.128) - 0.044 * bump(
+        a, z, 0.382, 0.021, 0.236, 0.146
+    )
+    nose = 0.177 * bump(x, z, 0, -0.224, 0.17, 0.117) + 0.065 * bump(x, z, 0, -0.058, 0.113, 0.22)
+    nose += 0.096 * bump(a, z, 0.119, -0.24, 0.081, 0.09)
+    nose -= 0.038 * bump(a, z, 0.091, -0.271 + 0.11 * (a - 0.091), 0.033, 0.021)
+    cheek = 0.13 * bump(a, z, 0.54, -0.284, 0.246, 0.209) + 0.052 * bump(
+        a, z, 0.319, -0.161, 0.264, 0.122
+    )
+    muzzle = 0.107 * bump(x, z, 0, -0.469, 0.423, 0.204) + 0.067 * bump(x, z, 0, -0.68, 0.342, 0.233)
+    chin = 0.064 * bump(x, z, 0, -0.813, 0.446, 0.113)
+    return front + ridge + nose + cheek + muzzle + chin
 
 
 @lru_cache
-def skull(monster):
-    skin = "8043bc" if monster else "f39e72"
-    blush = "cd5088" if monster else "f45248"
-    theta = np.linspace(-np.pi, np.pi, 181)
-    angle = np.linspace(-1.57, 1.57, 125)[:, None]
-    x, y, z = np.moveaxis(
-        xyz(np.cos(angle) * np.sin(theta), -np.cos(angle) * np.cos(theta), np.sin(angle)), 2, 0
+def portrait():
+    theta = np.linspace(-np.pi, np.pi, 273)
+    z = np.linspace(-1.0249, 1.0199, 169)[:, None]
+    width, radius, off = shape(z)
+    x = width * np.sin(theta)
+    y = np.where(np.cos(theta) > 0, -sculpt(x, z), off - radius * np.cos(theta))
+    tint = 0.75 * bump(abs(x), z, 0.561, -0.289, 0.227, 0.162) + 0.61 * bump(
+        x, z, 0, -0.221, 0.179, 0.119
     )
-    y = np.where(y < 0, -depth(x, z, monster), y * 0.895)
-    tint = 0.65 * bump(abs(x), z, 0.53, -0.30, 0.26, 0.16) + 0.50 * bump(x, z, 0, -0.25, 0.125, 0.095)
-    tint = np.where(y < 0, tint, 0)[..., None]
-    colors = rgb(skin) * (1 - tint) + rgb(blush) * tint
-    colors *= 1 - 0.34 * bump(abs(x), z, 0.365, 0.095, 0.3, 0.28)[..., None]
-    parts = [surface(xyz(x, y, z), colors, M.SKIN, closed=True)]
-    rng = np.random.default_rng(42)
-    spots = []
+    colors = blend(rgb("7946bd"), rgb("e5608c"), tint * (y < 0))
+    shade = 0.48 * bump(abs(x), z, 0.357, 0.14, 0.278, 0.14)
+    shade += 0.31 * bump(x, z, 0, -0.337, 0.19, 0.05) + 0.26 * bump(x, z, 0, -0.715, 0.4, 0.14)
+    colors *= 1 - (shade * (y < 0))[..., None]
+    skin = surface(xyz(x, y, z), colors, M.SKIN, closed=True)
+    left, right, lips = open_features(
+        skin,
+        theta,
+        z.ravel(),
+        (
+            (-0.886, -0.056, -0.218, 0.321),
+            (0.056, 0.886, -0.218, 0.321),
+            (-0.994, 0.994, -0.808, -0.223),
+        ),
+    )
+    parts = [skin]
     for side in (-1, 1):
-        for k in range(10 if not monster else 4):
-            px = side * rng.uniform(0.31, 0.67)
-            pz = rng.uniform(-0.381, -0.305)
-            spots.append((px, pz, rng.uniform(0.009, 0.018)))
-        px = side * 0.079
-        spots.append((px, -0.276, 0.025))
-    # Flush markings follow the curved cheek instead of casting their own shadows.
-    theta = np.linspace(0, 2 * np.pi, 13)
-    for px, pz, r in spots:
-        radius = np.array([0.01, 1])[:, None] * r
-        x = px + radius * np.cos(theta)
-        z = pz + radius * np.sin(theta) * (0.40 if r > 0.02 else 0.90)
-        tint = ("361445" if monster else "8c3f37") if r > 0.02 else ("592373" if monster else "c46651")
-        parts.append(surface(xyz(x, -depth(x, z, monster) - 0.0018, z), tint, M.SKIN))
-    return merge(parts)
-
-
-def eye(side, monster, gaze, blink, mood):
-    cx = 0.382 * side
-    cz = -0.045 if not monster else -0.005
-    width = 0.236 if not monster else 0.241
-    height = 0.188 if not monster else 0.182
-    u = np.linspace(-0.9999, 0.9999, 49)
-    v = np.linspace(-1, 1, 27)[:, None]
-    arc = np.sqrt(1 - u * u)
-    lift = 0.062 * max(0, mood) if monster else 0.014 * mood
-    # Positive mood opens up the villain and relaxes his brows.
-    skew = (0.070 * (1 - mood) if monster else 0.019) * side * u
-    x = cx + width * u
-    middle = cz + skew + lift - blink * (0.075 - 0.062 * u * u)
-    top = middle + height * arc * (1 - blink)
-    bottom = middle - height * arc * (1 - blink) * 0.83
-    z = (top + bottom) * 0.5 + (top - bottom) * 0.5 * v
-    y = -depth(x, z, monster) - 0.005 - 0.074 * arc**2 * (1 - v * v) * (1 - blink)
-    point = xyz(x, y, z)
-    pupil = 0.155 if not monster else 0.175
-    ux = (x - cx - gaze[0] + side * 0.023) / pupil
-    uy = (z - cz - gaze[1] - lift) / pupil
-    coords = np.stack(np.broadcast_arrays(ux, uy), axis=-1)
-    parts = []
-    if blink < 0.98:
-        parts.append(surface(point, "ff880a" if monster else "078797", M.EYE, uv=coords))
-    # Eyeliner, warm waterline and sculpted brow.
-    w = 0.003 + (0.017 + 0.010 * side * u) * arc
-    if monster:
-        t = np.linspace(0, 1, 9)[:, None]
-        for line, sign in [(top, 1), (bottom, -1)]:
-            lid = line + (0.066 + 0.066 * blink) * sign * t * arc
-            dep = depth(x, lid, True) + (0.012 + 0.026 * np.sin(np.pi * t) - 0.018 * t) * arc
-            parts.append(surface(xyz(x, -dep, lid), "60208d" if sign > 0 else "9643b7", M.SKIN))
-    if not monster:
-        edge = top + 0.043 * arc
-        crease = xyz(x, -depth(x, edge, False) - 0.002, edge)
-        parts.append(tube(crease, 0.001 + 0.004 * arc, "b65c4a", M.SKIN, n=6))
-        for t in (0.85, 0.97):
-            i = int((0.5 + 0.49 * t * side) * (len(u) - 1))
-            p = point[-1, i]
+        angle = np.linspace(0, 2 * np.pi, 27)
+        r = np.array([0.008, 0.55, 1.0])[:, None]
+        x = side * (0.091 + r * 0.036 * np.cos(angle))
+        z = -0.271 + r * 0.016 * np.sin(angle) + 0.11 * (abs(x) - 0.091)
+        colors = blend(rgb("291330"), rgb("672e5e"), r * r)
+        parts.append(surface(xyz(x, -sculpt(x, z) - 0.003, z), colors, M.SKIN))
+        for a, b, r in [
+            (0.127, 0.547, 0.038),
+            (0.241, 0.611, 0.041),
+            (0.329, 0.515, 0.026),
+            (0.639, -0.243, 0.025),
+            (0.613, -0.308, 0.017),
+            (0.696, -0.284, 0.018),
+        ]:
             parts.append(
-                tube(
-                    [
-                        p,
-                        np.add(p, [0.039 * side, -0.026, 0.018]),
-                        np.add(p, [0.054 * side, -0.028, 0.051]),
-                    ],
-                    [0.008, 0.006, 0.0001],
-                    "4f1d20",
-                    n=5,
-                    steps=8,
-                )
-            )
-    parts.append(tube(point[-1], w, "27132e" if monster else "411721", n=9))
-    parts.append(tube(point[0], 0.003 + 0.009 * arc, "4b2070" if monster else "af5042", n=7))
-    arch = np.linspace(-1, 1, 19)
-    bx = cx + side * arch * (0.306 if monster else 0.229)
-    bz = (0.196 if monster else 0.242) + 0.074 * (1 - arch**2)
-    if monster:
-        bz += (0.123 - 0.12 * mood) * arch + 0.068 * mood
-    else:
-        bz += -0.064 * arch * mood
-    by = -depth(bx, bz, monster) - 0.03
-    brow = (0.07 if monster else 0.038) * (0.13 + 0.87 * np.sqrt(1 - arch**2)) * (1 - 0.46 * arch)
-    parts.append(
-        tube(xyz(bx, by, bz), brow, "281139" if monster else "652427", M.HAIR, n=12, up=(0, 1, 0))
-    )
-    return parts
-
-
-def mouth(monster, mood, speech):
-    u = np.linspace(-0.999, 0.999, 57)
-    v = np.r_[np.linspace(0, 0.68, 19), 0.681, np.linspace(0.72, 1, 7)][:, None]
-    w = 0.385 + 0.14 * mood if monster else 0.187 - 0.073 * speech
-    arc = np.sqrt(1 - u * u)
-    x = w * u
-    center = -0.477 + 0.048 * mood if monster else -0.466
-    bend = 0.045 + 0.108 * mood if monster else -0.073 * mood
-    height = 0.025 + 0.10 * mood + 0.19 * speech if monster else 0.009 + 0.127 * speech
-    upper = center + bend * u * u + arc * height * 0.22
-    lower = upper - arc * height
-    z = upper - arc * height * v
-    y = -depth(x, z, monster) - 0.008
-    tongue = np.clip((v - 0.72 - u**2 * 0.48) * 23, 0, 1)[..., None]
-    color = (1 - tongue) * rgb("320f2a") + tongue * rgb("ef5380")
-    if monster:
-        teeth = np.clip((0.21 - v) * 36, 0, 1)[..., None] * mood
-        color = color * (1 - teeth) + rgb("fff4db") * teeth
-    parts = [
-        surface(xyz(x, y, z), color),
-        tube(xyz(x, y[0], upper), 0.009 + 0.003 * arc, "381129", n=7),
-    ]
-    if not monster:
-        parts.append(tube(xyz(x, y[-1], lower), 0.004 + 0.008 * arc, "b54d46", M.SKIN, n=7))
-    else:
-        for i in [9, 47]:
-            px, py, pz = x[i], y[0, i], upper[i]
-            parts.append(
-                tube(
-                    [
-                        (px, py + 0.012, pz + 0.014),
-                        (px, py - 0.028, pz - 0.03),
-                        (px * 0.96, py - 0.053, pz - 0.103),
-                        (px * 0.92, py - 0.056, pz - 0.144),
-                    ],
-                    [0.036, 0.056, 0.031, 0.001],
-                    "fff0c8",
-                    steps=14,
+                ball(
+                    (side * a, -sculpt(a, b) + 0.004, b),
+                    (r, 0.43 * r, 1.21 * r),
+                    "a765d0" if b > 0 else "dc6997",
+                    M.SKIN,
                     n=16,
+                    rot=(0, side * 23, 0),
                 )
             )
-    return parts
+    return merge(parts), left, right, lips
 
 
-def face(monster, *, mood=0, gaze=(0, 0), speech=0, blink=0):
-    parts = [skull(monster)]
-    for side in (-1, 1):
-        parts.extend(eye(side, monster, gaze, blink, mood))
-    parts.extend(mouth(monster, mood, speech))
+def face(actor):
+    rig = FacePose(actor)
+    skull, left, right, lips = portrait()
+    parts = [skull, *mouth(rig, lips, sculpt)]
+    for side, rim in [(-1, left), (1, right)]:
+        parts += orbital(side, rig, rim, sculpt)
+        parts += brow(side, rig, sculpt)
     return merge(parts)
