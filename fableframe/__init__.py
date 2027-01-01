@@ -2,7 +2,7 @@
 """Fableframe — a small, headless studio for character animation."""
 
 from .biped import Anatomy, human_skeleton
-from .exposure import Exposure
+from .exposure import Exposure, StackedViews
 from .geometry import Material, Mesh, merge
 from .renderer import Camera, Lighting, develop, render
 from .skeleton import Joint, Pose, Skeleton, Skin
@@ -18,6 +18,7 @@ __all__ = [
     "Pose",
     "Skeleton",
     "Skin",
+    "StackedViews",
     "develop",
     "human_skeleton",
     "merge",

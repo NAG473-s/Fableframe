@@ -7,7 +7,51 @@ from dataclasses import dataclass
 from functools import lru_cache
 from itertools import pairwise
 
+import numpy as np
+from PIL import Image
+
 from .renderer import develop, render
+
+
+@dataclass(frozen=True)
+class StackedViews:
+    """Render independent cameras in equal-height rows on the same shutter clock.
+
+    Each view is a (mesh, camera, lighting) tuple. Lenses, depth of field,
+    shadows and bloom are evaluated inside each row before assembly.
+    """
+
+    views: tuple
+
+    def __post_init__(self):
+        if not isinstance(self.views, tuple) or len(self.views) < 2:
+            raise ValueError("Provide at least two views")
+        if any(not isinstance(view, tuple) or len(view) != 3 for view in self.views):
+            raise ValueError("Each view needs a mesh, camera and lighting")
+
+    def sample(self, size, ss, quality, *, indirect, jitter, linear):
+        width, height = size
+        rows = len(self.views)
+        if height < rows:
+            raise ValueError("Each camera needs at least one row of pixels")
+        result = np.empty((height, width, 3), np.float32) if linear else Image.new("RGB", size)
+        for i, view in enumerate(self.views):
+            top = i * height // rows
+            bottom = (i + 1) * height // rows
+            pixels = render(
+                *view,
+                (width, bottom - top),
+                ss,
+                quality,
+                indirect=indirect,
+                jitter=jitter,
+                linear=linear,
+            )
+            if linear:
+                result[top:bottom] = pixels
+            else:
+                result.paste(pixels, (0, top))
+        return result
 
 
 @lru_cache(maxsize=64)
@@ -68,19 +112,28 @@ class Exposure:
         for time, (x, y) in self.instants(t, take.fps, take.scene.DURATION, take.cuts):
             moment = take.render_time(time)
             if moment != previous_time:
-                mesh, camera, light = take.scene.scene(moment)
+                view = take.scene.scene(moment)
                 previous_time = moment
-            pixels = render(
-                mesh,
-                camera,
-                light,
-                take.size,
-                take.ss,
-                not take.draft,
-                indirect=self.indirect,
-                jitter=(x / take.ss, y / take.ss),
-                linear=self.samples > 1,
-            )
+            jitter = (x / take.ss, y / take.ss)
+            if isinstance(view, StackedViews):
+                pixels = view.sample(
+                    take.size,
+                    take.ss,
+                    not take.draft,
+                    indirect=self.indirect,
+                    jitter=jitter,
+                    linear=self.samples > 1,
+                )
+            else:
+                pixels = render(
+                    *view,
+                    take.size,
+                    take.ss,
+                    not take.draft,
+                    indirect=self.indirect,
+                    jitter=jitter,
+                    linear=self.samples > 1,
+                )
             if self.samples == 1:
                 return pixels
             if total is None:

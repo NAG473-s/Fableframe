@@ -10,12 +10,45 @@ from types import SimpleNamespace
 import numpy as np
 
 import examples.test663 as film
-from fableframe import Camera, Exposure, Lighting, Material, develop
+from fableframe import Camera, Exposure, Lighting, Material, StackedViews, develop, render
 from fableframe.geometry import surface
 from fableframe.production import Production, Take
 
 
 class Shutter(unittest.TestCase):
+    def test_synchronized_camera_rows(self):
+        history = []
+        camera = Camera((0, -2, 0), (0, 0, 0))
+        light = Lighting(bloom=0, exposure=1, vignette=0)
+
+        def view(color):
+            plane = surface([[(-3, 0, -3), (3, 0, -3)], [(-3, 0, 3), (3, 0, 3)]], color, Material.UNLIT)
+            return plane, camera, light
+
+        def sample(t):
+            history.append(t)
+            a, b = ((1, 0, 0), (0, 1, 0)) if t < 0.5 else ((0, 0, 1), (0, 2, 0))
+            return StackedViews((view(a), view(b)))
+
+        spec = SimpleNamespace(scene=sample, DURATION=1, __file__=__file__)
+        take = Take(spec, (24, 36), 24, draft=True)
+        actual = np.asarray(Exposure(4, 180).integrate(take, 0.5))
+        self.assertEqual(len(history), 4)
+        expected = np.empty((36, 24, 3), dtype=np.float32)
+        expected[:18], expected[18:] = (0.5, 0, 0.5), (0, 1.5, 0)
+        np.testing.assert_array_equal(actual, develop(expected))
+        single = np.asarray(Exposure().integrate(take, 0.5))
+        self.assertEqual(len(history), 5)
+        # A one-sample render dithers each panel in its local pixel coordinates.
+        rows = [render(*v, (24, 18), quality=False) for v in sample(0.5).views]
+        np.testing.assert_array_equal(single, np.concatenate(rows))
+        with self.assertRaises(ValueError):
+            StackedViews((view((0, 0, 1)),))
+        with self.assertRaises(ValueError):
+            StackedViews(((), ()))
+        with self.assertRaises(ValueError):
+            sample(0).sample((12, 1), 1, False, indirect=0, jitter=(0, 0), linear=False)
+
     def test_strata(self):
         for count in (1, 4, 6, 10, 14, 20, 32):
             profile = Exposure(count, 180)
