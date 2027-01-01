@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Shared facial rig. One unit is the radius of the head."""
 
 from functools import lru_cache

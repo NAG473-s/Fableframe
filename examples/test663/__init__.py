@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Test 663 — a 1.5 second cold open followed by the full 24 second scene."""
 
 from pathlib import Path

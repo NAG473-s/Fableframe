@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Layered chestnut locks and a handful of loose rim-lit strands."""
 
 from functools import lru_cache

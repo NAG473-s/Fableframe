@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Compile and call the software rasterizer. All lighting is in linear RGB."""
 
 import hashlib

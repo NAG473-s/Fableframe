@@ -2,6 +2,13 @@
 
 Fableframe is a scriptable 3D animation studio. An author writes a scene in Python, poses its characters and specifies camera moves in seconds. A custom C++17 CPU rasterizer renders the geometry. FFmpeg encodes the resulting frames and audio. No Blender installation, display or GPU is required.
 
+## License
+
+The **Fableframe engine**, tools, tests and documentation are available under
+[Apache 2.0](LICENSE). The [Test 663 production files](examples/test663/LICENSE)
+and [finished films](films/LICENSE) are separately reserved. See the
+[licensing guide](LICENSING.md) for the scope of each notice.
+
 ## Test 663
 
 [Watch the finished short](films/Test-663.mp4) · [Read the shot plan](examples/test663/scene.py)
@@ -18,6 +25,9 @@ The tested setup uses Python 3.11, GCC with OpenMP, FFmpeg with libx264 and AAC,
 uv sync --frozen --python 3.11
 export OPENBLAS_NUM_THREADS=1
 export OMP_NUM_THREADS=4
+
+# Render the Apache-licensed human armature study without the film assets.
+uv run --frozen python -m fableframe examples.pose_study renders/pose.png --time 1
 
 # Inspect the opening frame, or a shot without screen graphics.
 uv run --frozen python -m fableframe examples.test663 renders/teaser.png --time 0

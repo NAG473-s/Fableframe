@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Brin's portrait rig with an asymmetric smile, lashes and layered eyelids."""
 
 from functools import lru_cache

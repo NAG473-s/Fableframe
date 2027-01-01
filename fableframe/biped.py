@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Parametric biped armature. Left is the actor's left, positive model X."""
 
 from dataclasses import dataclass

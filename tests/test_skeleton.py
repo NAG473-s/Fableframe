@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Bone length, hierarchy, reachability and binding invariants."""
 
 import unittest

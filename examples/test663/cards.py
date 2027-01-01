@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Fantasy card art, button layout and cursor choreography in 810 x 1440 design units."""
 
 from functools import lru_cache

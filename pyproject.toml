@@ -1,6 +1,8 @@
 [project]
 name = "fableframe"
 version = "0.1.0"
+license = "Apache-2.0"
+license-files = ["LICENSE", "LICENSING.md"]
 description = "A headless 3D animation studio with a custom CPU renderer"
 requires-python = ">=3.11"
 dependencies = [

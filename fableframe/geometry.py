@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Parametric surfaces, swept shapes and rigid transforms. Z up, front faces -Y."""
 
 from enum import IntEnum

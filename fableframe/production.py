@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Resumable frame production, still extraction and deterministic video export."""
 
 import math

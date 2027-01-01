@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Weapons, cloisonne badges and engraved metalwork. Grips are at the origin."""
 
 from functools import lru_cache

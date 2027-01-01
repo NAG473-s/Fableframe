@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Readable, time-addressable overlays for the 9:16 short."""
 
 from functools import lru_cache

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """A sunlit palace ruin above a wooded valley."""
 
 from functools import lru_cache

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Test 663. Camera, action and lighting cues use seconds after the cold open."""
 
 from math import cos, pi, sin

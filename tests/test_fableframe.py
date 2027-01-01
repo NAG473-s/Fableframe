@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Integration checks for the CPU renderer, time mapping and export."""
 
 import json

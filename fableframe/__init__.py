@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Fableframe — a small, headless studio for character animation."""
 
 from .biped import Anatomy, human_skeleton

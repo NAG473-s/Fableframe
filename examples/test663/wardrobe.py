@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Costumes, articulated hands and boots for both fighters."""
 
 from functools import lru_cache

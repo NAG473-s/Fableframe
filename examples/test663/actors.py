@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Two independent character rigs and the controls for a single animation pose."""
 
 from dataclasses import dataclass

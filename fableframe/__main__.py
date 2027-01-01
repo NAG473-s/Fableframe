@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Render a trusted Python scene module or an entire movie."""
 
 import argparse

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Small, deterministic animation helpers. All time arguments are in seconds."""
 
 import itertools

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Final lens response for rendered animation, before titles and HUD."""
 
 from PIL import Image, ImageChops, ImageFilter

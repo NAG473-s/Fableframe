@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Original characters Brin and King Mallow, assembled from joint-local meshes."""
 
 from functools import lru_cache

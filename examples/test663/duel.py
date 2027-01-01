@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Fighting choreography in 24 fps story frames. The camera moves independently."""
 
 from dataclasses import dataclass, replace

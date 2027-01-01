@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 """Named joint hierarchies, two-link IK and linear blend skinning.
 
 Bind coordinates are in metres, Z up, looking along -Y. A joint's local axes
