@@ -5,13 +5,14 @@ Fableframe is a scriptable 3D animation studio. An author writes a scene in Pyth
 ## License
 
 The **Fableframe engine**, tools, tests and documentation are available under
-[Apache 2.0](LICENSE). The [Test 663 production files](examples/test663/LICENSE)
-and [finished films](films/LICENSE) are separately reserved. See the
+[Apache 2.0](LICENSE). The production material for [Test 663](examples/test663/LICENSE)
+and [The Sliding Boot](examples/sliding_boot/LICENSE) and the [finished films](films/LICENSE)
+are separately reserved. See the
 [licensing guide](LICENSING.md) for the scope of each notice.
 
 ## Test 663
 
-[Watch the finished short](films/Test-663.mp4) · [Read the shot plan](examples/test663/scene.py)
+[Watch the finished short](films/Test-663.mp4) · [Shorts cover](films/Test-663-Cover.jpg) · [Read the shot plan](examples/test663/scene.py)
 
 All 662 tests passed. A knight has one hit point left and two overlapping cards. Which one heals the knight?
 
@@ -20,6 +21,20 @@ The 25.5-second short opens on the **Heal** button for 1.5 seconds before the fu
 Fableframe renders 612 frames at 1080 × 1920 and 24 fps. Each frame integrates 10 to 32 poses across the open shutter. The MP4 and lossless master use those frames and the same 48 kHz stereo mix.
 
 The code creates the characters, props, set and card reliefs procedurally. The cards use a rendered enamel flask, the king's portrait and an inlaid shield. The Block card covers the other card's target until the click. Screen graphics are composited after the 3D pass. The original instrumental score, two English voice performances and sound effects were generated with OpenAI Sound, then trimmed, timed and mixed into the included 48 kHz stereo WAV.
+
+## The Sliding Boot
+
+[Shorts cover](films/The-Sliding-Boot-Cover.jpg) · [English subtitles](examples/sliding_boot/The-Sliding-Boot.en.srt) · [Shot plan](examples/sliding_boot/scene.py)
+
+Same inputs, two replays. Can you spot the sliding boot?
+
+Brin and Tavi perform the same lunge in a training courtyard. After a 1.5-second teaser, the viewer sees each replay at full speed, then both at once. A slow-motion close-up reveals what happened at the chalk line. The final comparison holds the geometry still while a ruler measures the slip.
+
+The [motion script](examples/sliding_boot/motion.py) drives both rigs from one clock. The slow-motion shot evaluates that motion at one fifth speed. The [stacked cameras](fableframe/exposure.py) share shutter times, with lighting and focus rendered separately for each view. A single clean plate supplies all 63 frames of the hold.
+
+The film runs for 25.5 seconds at 1080 × 1920 and 24 fps. Its English narration, original score, ambience and effects were generated with OpenAI Sound and mixed in stereo at 48 kHz. The puzzle was inspired by [Matthew Lawson’s game development test](https://x.com/MatthewLaw96717/status/2139099695301763277).
+
+Both vertical covers are separate illustrations made with OpenAI ImageGen using rendered frames from the respective films as references.
 
 ## Render on Linux
 
@@ -44,6 +59,7 @@ uv run --frozen python -m fableframe examples.test663 renders/brin.png --time 4.
 # Check pacing at low resolution, then export both formats at the film settings.
 uv run --frozen python -m fableframe examples.test663 renders/draft.mp4 --size 360x640 --fps 12 --draft --jobs 4
 uv run --frozen python -m fableframe examples.test663 renders/Test-663.mp4 --master renders/Test-663.mov --jobs 4 --qp 16
+uv run --frozen python -m fableframe examples.sliding_boot renders/The-Sliding-Boot.mp4 --master renders/The-Sliding-Boot.mov --jobs 4 --qp 16
 
 # Export the lossless version alone, without any external codecs.
 uv run --frozen python -m fableframe examples.test663 renders/Test-663.mov --jobs 4
