@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import examples.test663 as film
-from examples.test663 import cards
+from examples.test663 import card_art, cards, titles
 from fableframe import Camera, Lighting, Material, Mesh, merge, render
 from fableframe.animation import blink, ease, track
 from fableframe.geometry import ball, surface
@@ -93,19 +93,53 @@ class Animation(unittest.TestCase):
             self.assertEqual(sound.getnframes(), round(film.DURATION * sound.getframerate()))
 
     def test_enemy_is_covered_until_click(self):
-        # Substitute a flat color at the suffix position and check actual visibility.
+        # The suffix, arrow and face must all disappear behind Block.
+        markers = [
+            ((248, 423, 480, 493), (255, 0, 255)),
+            ((250, 186, 307, 236), (0, 255, 255)),
+            ((305, 119, 477, 289), (223, 22, 111)),
+        ]
+
         def marker(heal):
-            image = Image.new("RGBA", (540, 602), "black")
+            image = Image.new("RGBA", (540, 602))
+            draw = ImageDraw.Draw(image)
+            draw.polygon(card_art.outline(0, 0, 540, 602, 38), "black")
             if heal:
-                ImageDraw.Draw(image).rectangle((258, 423, 476, 493), "#ff00ff")
+                for region, color in markers:
+                    draw.rectangle(region, color)
             return image
 
         with patch.object(cards, "card", marker):
-            for t, teaser in [(9.7, True), (7.7, False), (cards.CLICK, False), (11.8, False)]:
+            for t, teaser in [
+                (9.5, True),
+                (10.59, True),
+                (6.2, False),
+                (7.7, False),
+                (9.41, False),
+                (cards.CLICK, False),
+                (11.8, False),
+            ]:
                 layer = Image.new("RGBA", (810, 1440))
                 cards.deal(layer, t, teaser)
-                pink = (np.asarray(layer)[:, :, :3] == [255, 0, 255]).all(axis=-1)
-                self.assertEqual(bool(pink.any()), t > cards.CLICK)
+                pixels = np.asarray(layer)[:, :, :3]
+                for _, color in markers:
+                    with self.subTest(t=t, color=color):
+                        visible = (pixels == color).all(axis=-1).any()
+                        self.assertEqual(bool(visible), t > cards.CLICK)
+
+    def test_all_checks_are_present_before_the_cut(self):
+        counts = [titles.checks_passed(i / film.FPS) for i in range(55)]
+        self.assertEqual(counts, sorted(counts))
+        self.assertEqual((counts[0], counts[-1]), (0, 662))
+        layer = Image.new("RGBA", (810, 1440))
+        titles.suite(layer, 2.0)
+        markers = 0
+        for row in range(19):
+            for col in range(35):
+                x = 59 + 20 * col + (30 if row == 18 else 0)
+                color = layer.getpixel((x + 5, 759 + 23 * row + 9))
+                markers += color[1] > 220 and color[2] < 210
+        self.assertEqual(markers, 662)
 
 
 class Export(unittest.TestCase):
