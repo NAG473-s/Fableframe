@@ -41,6 +41,26 @@ A separate series compared `c540123` with `4cec6c5`. Both ran four workers with 
 
 All ten runs matched the digest above. The median fell by 4.0% in this series. The timings overlap, so the exact gain is uncertain. Times from separate series should not be combined into a single speed estimate. Additional checks at 20 story times found identical vertex and triangle arrays.
 
+### Ray tracing, filtering and memory traffic
+
+An additional A/B test alternated the native renderer from `3918699` with the revised renderer in the same four warmed worker processes. Each comparison used the same four moments and linear RGB fingerprint above. Each pair reversed the order of the previous pair. The production workers were paused during this test.
+
+| Version | Wall time in seconds, eight rounds | Median | Median system CPU time across workers |
+| --- | --- | ---: | ---: |
+| Previous | 7.392, 9.997, 8.301, 8.413, 7.155, 9.427, 8.412, 9.037 | 8.412 s | 2.988 s |
+| Revised | 7.299, 6.627, 8.821, 6.392, 7.604, 8.529, 7.515, 7.810 | 7.559 s | 0.836 s |
+
+The median wall time decreased by 10.1%. The revised version won six of eight pairs. All 16 digests matched, and seven additional comparisons found no difference in any linear channel. A preliminary version with just the ray hierarchy and allocation changes had inconsistent wall times. The final comparison also includes the depth, normal, reflection and lens changes below.
+
+- The ray hierarchy partitions compact centroid/index pairs. A leaf builds its edges once in final order. Traversal descends directly into the first candidate and stacks only unvisited siblings.
+- Reflection and indirect light queries run in small image tiles. The shader and filters share normalized surface normals and a one-byte material mask.
+- AVX computes the farthest depth of a complete 8 × 8 tile in eight row loads. Partial tiles use a bounded scalar loop. The lens prefilter avoids copying an entire RGB image.
+- On Linux, large arrays request transparent huge pages for aligned spans strictly inside each allocation. The kernel may ignore this hint. The median number of minor page faults across four workers fell from 502,773 to 35,712 on this host. No system configuration changes are required.
+
+### Editing an existing shot
+
+The film uses 8,298 shutter samples at the default frame rate. A regression test changes one file at a time and compares the cache locations for all 612 frames. Editing the final performance needs 1,070 samples across 98 frames. The remaining 7,228 samples are reused when the original plates are present. This is an 87.1% reduction in sample count for this particular edit. Shared model changes still invalidate the full 3D pass. A change to titles alone invalidates none of it.
+
 ### What changed
 
 - Each worker evaluates one frame at a time. Shared vertices are projected once per view.

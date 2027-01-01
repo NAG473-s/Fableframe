@@ -78,7 +78,7 @@ struct Lighting {
         if (z >= farPlane)
             return sky(-eyeDir, s);
         const auto &f = camera.surface[i];
-        V n = face(unit(f.normal), eyeDir), rel = ray * z, p = v.eye + rel, c = f.color;
+        V n = face(f.normal, eyeDir), rel = ray * z, p = v.eye + rel, c = f.color;
         if (f.material == Glow)
             return c * 3.25f;
         if (f.material == Unlit)

@@ -74,14 +74,15 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
         radius[i] = std::min(g.view.h * .023f, aperture * std::abs(1 / g.depth[i] - 1 / s.focus));
     // A small prefilter suppresses high-frequency shimmer in distant bokeh.
     vector<V> scratch;
-    vector<V> src = hdr;
+    vector<V> soft;
     if (s.quality) {
-        vector<V> soft = hdr;
+        soft = hdr;
         blur(soft, g.view.w, g.view.h, std::max(1, g.view.h / 515), scratch);
 #pragma omp parallel for
         for (int i = 0; i < int(radius.size()); ++i)
-            src[i] = mix(hdr[i], soft[i], smooth(2.f, 6.f, radius[i]));
+            soft[i] = mix(hdr[i], soft[i], smooth(2.f, 6.f, radius[i]));
     }
+    const auto &src = s.quality ? soft : hdr;
     auto energy = focusEmission(g, s, aperture);
     vector<V> image(w * h), bright(w * h);
 #pragma omp parallel for schedule(dynamic, 8)
@@ -125,6 +126,8 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
                             const Triangle *indices, int nt, uint8_t *rgb) {
     try {
         const Settings &s = *settings;
+        if (s.indirect < 0 || s.indirect > maxIndirect)
+            return 1;
         int w = s.width * s.samples, h = s.height * s.samples;
         float focal = std::max(w, h) * s.lens / 36;
         Buffer camera(View(s.eye, s.target, w, h, focal, s.roll), false);
@@ -142,6 +145,17 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
             key.draw<true>(vertices, nv, indices, nt);
 #pragma omp section
             sun.draw<true>(vertices, nv, indices, nt);
+        }
+        // Reflection filtering, diffuse probes and shading all need the
+        // same unit normal. Normalize once after opaque depth testing.
+        camera.filter.resize(w * h);
+#pragma omp parallel for
+        for (int i = 0; i < w * h; ++i) {
+            auto &surface = camera.surface[i];
+            surface.normal = unit(surface.normal);
+            int m = surface.material;
+            bool glossy = (m == Metal || m == Gem) && camera.depth[i] < s.focus + 1.61f;
+            camera.filter[i] = m == Skin || glossy ? m : 0;
         }
         Bounce gi(s, key, sun, camera, vertices, indices, nt);
         Lighting light{s, key, sun, camera, gi};

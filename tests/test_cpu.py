@@ -145,6 +145,15 @@ class Processor(unittest.TestCase):
         )
         gem = ball((-0.29, 0, 0), 0.33, "25c884", Material.METAL, n=19)
         patchwork = merge([floor, gem, ball((0.27, 0.1, 0.07), 0.38, "d42134", Material.SKIN, n=24)])
+        # Exercise the last 8x8 and 24x24 tiles and the full hemisphere
+        # table. The farther gem is just outside the reflection filter.
+        layered = merge(
+            [
+                patchwork,
+                ball((-0.41, 0, 0.405), 0.24, "60e6ad", Material.GEM, n=14),
+                ball((0.69, 2.45, 0.83), 0.41, "c1b6ff", Material.GEM, n=17),
+            ]
+        )
         cam = Camera((0, -2, 0.12), (0, 0, 0), 45)
 
         def frames(portable):
@@ -157,15 +166,17 @@ class Processor(unittest.TestCase):
                         Lighting(),
                         size,
                         quality=quality,
-                        indirect=15,
+                        indirect=rays,
                         linear=True,
                         jitter=(0.3, -0.41),
                     )
-                    for mesh, size, quality in (
-                        (floor, (1, 13), False),
-                        (merge([floor] * 11), (81, 84), False),
-                        (patchwork, (81, 84), False),
-                        (patchwork, (139, 103), True),
+                    for mesh, size, quality, rays in (
+                        (floor, (1, 13), False, 15),
+                        (merge([floor] * 11), (81, 84), False, 15),
+                        (patchwork, (81, 84), False, 15),
+                        (patchwork, (139, 103), True, 15),
+                        (layered, (49, 73), True, 128),
+                        (layered, (48, 47), False, 0),
                     )
                 ]
 

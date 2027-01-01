@@ -21,7 +21,7 @@ static void scatterSkin(vector<V> &image, const Buffer &g, const Settings &s) {
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x) {
                 int i = y * w + x;
-                if (g.surface[i].material != Skin)
+                if (g.filter[i] != Skin)
                     continue;
                 float z = g.depth[i];
                 float radius = std::min(s.scatter * g.view.focal / z, .031f * h);
@@ -34,7 +34,7 @@ static void scatterSkin(vector<V> &image, const Buffer &g, const Settings &s) {
                         if (unsigned(coord + sign * off) >= unsigned(end))
                             continue;
                         int j = i + stride * sign * off;
-                        if (g.surface[j].material != Skin)
+                        if (g.filter[j] != Skin)
                             continue;
                         float falloff =
                             sat(1.f - std::abs(g.depth[j] - z) / (s.scatter * (1.73f + distances[k])));

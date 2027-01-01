@@ -24,6 +24,8 @@ inline float component(V p, int axis) {
     return axis == 0 ? p.x : (axis == 1 ? p.y : p.z);
 }
 
+constexpr int maxIndirect = 128;
+
 struct Contact {
     int index = -1;
     float distance, u = 0, v = 0;
@@ -84,7 +86,16 @@ class RayScene {
         Bounds bounds;
         int start, length, axis, right;
     };
+    // Only the centroid and source index move during partitioning. Rebuild
+    // the edges once, directly in the final leaf order.
+    struct Key {
+        V center;
+        int source;
+    };
+    vector<Key> keys;
+#if !defined(__AVX2__) || defined(FABLEFRAME_SCALAR)
     vector<Primitive> triangles;
+#endif
     vector<Node> nodes;
     const Vertex *vertices;
     const Triangle *indices;
@@ -135,14 +146,12 @@ class RayScene {
             const auto u = delta.dot(m) / divisor;
             valid = _mm256_and_ps(valid, _mm256_cmp_ps(u, zero, _CMP_GE_OQ));
             valid = _mm256_and_ps(valid, _mm256_cmp_ps(u, one, _CMP_LE_OQ));
-            if (!_mm256_movemask_ps(valid))
-                return;
+            // Keep the divisions independent. Apply all edge masks before
+            // reading candidates in their original order.
             const auto q = delta.cross(side);
             const auto v = d.dot(q) / divisor;
             valid = _mm256_and_ps(valid, _mm256_cmp_ps(v, zero, _CMP_GE_OQ));
             valid = _mm256_and_ps(valid, _mm256_cmp_ps(u + v, one, _CMP_LE_OQ));
-            if (!_mm256_movemask_ps(valid))
-                return;
             const auto t = edge.dot(q) / divisor;
             valid = _mm256_and_ps(valid, _mm256_cmp_ps(t, _mm256_set1_ps(.00017f), _CMP_GT_OQ));
             valid = _mm256_and_ps(valid, _mm256_cmp_ps(t, _mm256_set1_ps(hit.distance), _CMP_LT_OQ));
@@ -188,7 +197,10 @@ class RayScene {
     struct alignas(64) Wide {
         float lo[3][lanes]{}, hi[3][lanes]{};
         int address[lanes]{};
-        uint8_t count[lanes]{}, active{}, order[8]{};
+#ifndef __AVX2__
+        uint8_t count[lanes]{};
+#endif
+        uint8_t active{}, order[8]{};
 
         unsigned hits(Lane x, Lane y, Lane z, Lane ix, Lane iy, Lane iz, float limit,
                       float *enter) const {
@@ -231,17 +243,10 @@ class RayScene {
                 row.lo[d][k] = component(n.bounds.lo, d);
                 row.hi[d][k] = component(n.bounds.hi, d);
             }
+#ifndef __AVX2__
             row.count[k] = uint8_t(n.length);
-            if (!n.length) {
-                row.address[k] = pack(next);
-            } else {
-#ifdef __AVX2__
-                row.address[k] = int(leaves.size());
-                leaves.emplace_back(triangles.data() + n.start, n.length);
-#else
-                row.address[k] = n.start;
 #endif
-            }
+            row.address[k] = n.length ? ~n.start : pack(next);
         };
         append(append, root, 0);
         for (int octant = 0; octant < 8; ++octant) {
@@ -258,72 +263,99 @@ class RayScene {
         Lane x = splat(p.x), y = splat(p.y), z = splat(p.z);
         Lane ix = splat(inv.x), iy = splat(inv.y), iz = splat(inv.z);
         int octant = (dir.x < 0 ? 1 : 0) | (dir.y < 0 ? 2 : 0) | (dir.z < 0 ? 4 : 0);
+        // Descend straight into the first candidate and stack only siblings.
+        // A negative address identifies a leaf, including leaf zero.
         struct Entry {
-            int address, count;
+            int address;
             float near;
+#ifndef __AVX2__
+            int count;
+#endif
         };
         // At most 42 midpoint plus 31 balanced splits. Each packed level
         // leaves at most lanes-1 siblings pending.
         Entry stack[1 + (lanes - 1) * ((73 + levels - 1) / levels)];
-        stack[0] = {0, 0, 0};
-        int n = 1;
+        Entry current{};
+        int n = 0;
         const auto &orders = childOrders<levels>;
-        while (n) {
-            auto item = stack[--n];
-            if (item.near > hit.distance)
-                continue;
-            if (item.count) {
+        for (;;) {
+            if (current.address < 0) {
+                int first = ~current.address;
 #ifdef __AVX2__
-                leaves[item.address].intersect(p, dir, hit);
+                leaves[first].intersect(p, dir, hit);
 #else
-                for (int i = item.address; i < item.address + item.count; ++i)
+                for (int i = first; i < first + current.count; ++i)
                     triangles[i].intersect(p, dir, hit);
 #endif
-                continue;
+            } else {
+                const auto &node = blocks[current.address];
+                alignas(32) float near[lanes];
+                unsigned visible = node.hits(x, y, z, ix, iy, iz, hit.distance, near);
+                if (visible) {
+                    auto child = [&](int k) {
+#ifdef __AVX2__
+                        return Entry{node.address[k], near[k]};
+#else
+                        return Entry{node.address[k], near[k], node.count[k]};
+#endif
+                    };
+                    if ((visible & (visible - 1)) == 0) {
+                        current = child(__builtin_ctz(visible));
+                    } else {
+                        unsigned order = orders[masks * node.order[octant] + visible];
+                        int last = __builtin_popcount(visible) - 1;
+                        for (int j = 0; j < last; ++j, order >>= levels)
+                            stack[n++] = child(order & (lanes - 1));
+                        current = child(order & (lanes - 1));
+                    }
+                    continue;
+                }
             }
-            const auto &node = blocks[item.address];
-            alignas(32) float near[lanes];
-            unsigned visible = node.hits(x, y, z, ix, iy, iz, hit.distance, near);
-            if (!visible)
-                continue;
-            if ((visible & (visible - 1)) == 0) {
-                int k = __builtin_ctz(visible);
-                stack[n++] = {node.address[k], node.count[k], near[k]};
-                continue;
-            }
-            unsigned order = orders[masks * node.order[octant] + visible];
-            for (int j = __builtin_popcount(visible); j; --j, order >>= levels) {
-                int k = order & (lanes - 1);
-                stack[n++] = {node.address[k], node.count[k], near[k]};
-            }
+            do {
+                if (!n)
+                    return hit.index >= 0;
+                current = stack[--n];
+            } while (current.near > hit.distance);
         }
-        return hit.index >= 0;
     }
 #endif
 
+    static constexpr int leafSize = 6;
     int split(int first, int last, int depth) {
         int index = int(nodes.size());
         nodes.push_back({{}, first, last - first, 0, 0});
-        if (last - first <= 6) {
+        if (last - first <= leafSize) {
             auto &box = nodes[index].bounds;
-            for (int i = first; i < last; i++) {
-                auto &t = triangles[i];
+            Primitive row[leafSize];
+            for (int i = first; i < last; ++i) {
+                int id = keys[i].source;
+                auto tri = indices[id];
+                auto a = vertices[tri.a].position;
+                auto b = vertices[tri.b].position;
+                auto c = vertices[tri.c].position;
+                Primitive t{a, b - a, c - a, id};
+                row[i - first] = t;
                 box.extend(t.a);
                 box.extend(t.a + t.b);
                 box.extend(t.a + t.c);
             }
+#if defined(__AVX2__) && !defined(FABLEFRAME_SCALAR)
+            nodes[index].start = int(leaves.size());
+            leaves.emplace_back(row, last - first);
+#else
+            triangles.insert(triangles.end(), row, row + (last - first));
+#endif
             return index;
         }
         Bounds centers;
         for (int i = first; i < last; i++)
-            centers.extend(triangles[i].center());
+            centers.extend(keys[i].center);
         V span = centers.hi - centers.lo;
         int axis = span.x >= std::max(span.y, span.z) ? 0 : (span.y >= span.z ? 1 : 2);
         float pivot = component(centers.lo + span * .5f, axis);
-        auto mid =
-            std::partition(triangles.begin() + first, triangles.begin() + last,
-                           [&](const Primitive &t) { return component(t.center(), axis) < pivot; });
-        int cut = int(mid - triangles.begin());
+        auto mid = std::partition(keys.begin() + first, keys.begin() + last,
+                                  [&](const Key &t) { return component(t.center, axis) < pivot; });
+        int cut = int(mid - keys.begin());
         // Cap recursion on clustered centroids but keep the six-triangle leaf limit.
         if (cut == first || cut == last || depth >= 42)
             cut = first + (last - first) / 2;
@@ -345,7 +377,7 @@ class RayScene {
     RayScene(const Vertex *v, const Triangle *f, int n, const Settings &s) : vertices(v), indices(f) {
         if (!s.indirect)
             return;
-        triangles.reserve(n);
+        keys.reserve(n);
         V center = s.target;
         float reach = std::max(3.2f, 1.25f * s.focus * 36 / s.lens);
         for (int i = 0; i < n; ++i) {
@@ -356,20 +388,20 @@ class RayScene {
             V d = maximum(minimum(a, minimum(b, c)) - center, center - maximum(a, maximum(b, c)));
             if (std::max({d.x, d.y, d.z}) > reach)
                 continue;
-            triangles.push_back({a, b - a, c - a, i});
+            keys.push_back({Primitive{a, b - a, c - a, i}.center(), i});
         }
-        if (!triangles.empty()) {
-            nodes.reserve(triangles.size() / 2);
-            split(0, int(triangles.size()), 0);
+        if (!keys.empty()) {
+            nodes.reserve(keys.size() / 2);
+#if defined(__AVX2__) && !defined(FABLEFRAME_SCALAR)
+            leaves.reserve(keys.size() / 4 + 1);
+#else
+            triangles.reserve(keys.size());
+#endif
+            split(0, int(keys.size()), 0);
+            vector<Key>().swap(keys);
 #if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
             blocks.reserve(nodes.size() / (lanes - 1) + 1);
-#ifdef __AVX2__
-            leaves.reserve((nodes.size() + 1) / 2);
-#endif
             pack(0);
-#ifdef __AVX2__
-            vector<Primitive>().swap(triangles);
-#endif
             vector<Node>().swap(nodes);
 #endif
         }
@@ -464,33 +496,32 @@ class Bounce {
         auto &v = g.view;
         glossy.resize(g.depth.size());
         vector<V> tmp(glossy.size());
-        auto eligible = [&](int i) {
-            int m = g.surface[i].material;
-            return (m == Metal || m == Gem) && g.depth[i] < s.focus + 1.61f;
-        };
-#pragma omp parallel for schedule(dynamic, 8)
-        for (int y = 0; y < v.h; ++y)
-            for (int x = 0; x < v.w; ++x) {
-                int i = y * v.w + x;
-                if (!eligible(i))
-                    continue;
-                V ray = v.ray(x, y), eye = unit(-ray), n = face(unit(g.surface[i].normal), eye);
-                V p = v.eye + ray * g.depth[i] + n * .00145f;
-                V mirror = n * (2 * dot(n, eye)) - eye;
-                V a = unit(cross(mirror, std::abs(mirror.z) < .98f ? V{0, 0, 1} : V{0, 1, 0})),
-                  b = cross(mirror, a);
-                float rough = g.surface[i].material == Metal ? .196f : .071f;
-                float radius = rough * std::sqrt(phase(y, x, 4 * s.jitterX, 6 * s.jitterY));
-                V offset = rotationAt(x, y, s);
-                V dir = unit(mirror + (a * offset.x + b * offset.y) * radius);
-                V incoming = environment(dir, s);
-                Contact h{-1, 2.4f};
-                if (dot(dir, n) > 0 && scene.trace(p, dir, h)) {
-                    float amount = .49f * (1.f - smooth(.64f, 2.4f, h.distance));
-                    incoming = mix(incoming, litHit(p, dir, h), amount);
-                }
-                glossy[i] = incoming;
-            }
+        auto eligible = [&](int i) { return g.filter[i] == Metal || g.filter[i] == Gem; };
+#pragma omp parallel for collapse(2) schedule(dynamic, 4)
+        for (int top = 0; top < v.h; top += 24)
+            for (int left = 0; left < v.w; left += 24)
+                for (int y = top; y < std::min(top + 24, v.h); ++y)
+                    for (int x = left; x < std::min(left + 24, v.w); ++x) {
+                        int i = y * v.w + x;
+                        if (!eligible(i))
+                            continue;
+                        V ray = v.ray(x, y), eye = unit(-ray), n = face(g.surface[i].normal, eye);
+                        V p = v.eye + ray * g.depth[i] + n * .00145f;
+                        V mirror = n * (2 * dot(n, eye)) - eye;
+                        V a = unit(cross(mirror, std::abs(mirror.z) < .98f ? V{0, 0, 1} : V{0, 1, 0})),
+                          b = cross(mirror, a);
+                        float rough = g.surface[i].material == Metal ? .196f : .071f;
+                        float radius = rough * std::sqrt(phase(y, x, 4 * s.jitterX, 6 * s.jitterY));
+                        V offset = rotationAt(x, y, s);
+                        V dir = unit(mirror + (a * offset.x + b * offset.y) * radius);
+                        V incoming = environment(dir, s);
+                        Contact h{-1, 2.4f};
+                        if (dot(dir, n) > 0 && scene.trace(p, dir, h)) {
+                            float amount = .49f * (1.f - smooth(.64f, 2.4f, h.distance));
+                            incoming = mix(incoming, litHit(p, dir, h), amount);
+                        }
+                        glossy[i] = incoming;
+                    }
         // Sparse à trous kernel, clipped to the local facet at silhouettes.
         for (int stride : {1, 2, 4}) {
 #pragma omp parallel for schedule(dynamic, 12)
@@ -499,7 +530,7 @@ class Bounce {
                     int i = y * v.w + x;
                     if (!eligible(i))
                         continue;
-                    V n = unit(g.surface[i].normal);
+                    V n = g.surface[i].normal;
                     V total = glossy[i] * 4;
                     float sum = 4;
                     for (int dy : {-stride, 0, stride})
@@ -508,9 +539,9 @@ class Bounce {
                                 unsigned(y + dy) >= unsigned(v.h))
                                 continue;
                             int j = i + dx + dy * v.w;
-                            if (!eligible(j) || g.surface[i].material != g.surface[j].material)
+                            if (g.filter[i] != g.filter[j])
                                 continue;
-                            float a = dot(n, unit(g.surface[j].normal));
+                            float a = dot(n, g.surface[j].normal);
                             float weight = sat(48.f * (a - .976f)) *
                                            sat(1 - std::abs(g.depth[i] - g.depth[j]) * 28.f);
                             if (dx == 0 || dy == 0)
@@ -536,39 +567,47 @@ class Bounce {
         w = (v.w + pitch - 1) / pitch;
         h = (v.h + pitch - 1) / pitch;
         cache.resize(w * h);
-#pragma omp parallel for schedule(dynamic, 2)
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x) {
-                int k = y * w + x, sx = std::min(v.w - 1, x * pitch + pitch / 2),
-                    sy = std::min(v.h - 1, y * pitch + pitch / 2);
-                int i = sy * v.w + sx;
-                float z = g.depth[i];
-                if (z > s.focus + 1.68f || z >= farPlane)
-                    continue;
-                V ray = v.ray(sx, sy);
-                V n = face(unit(g.surface[i].normal), -ray);
-                if (dot(n, n) < .94f)
-                    continue;
-                V p = v.eye + ray * z + n * .00078f;
-                V a = unit(cross(n, std::abs(n.z) < .98f ? V{0, 0, 1} : V{0, 1, 0})), b = cross(n, a);
-                V rot = rotationAt(x, y, s);
-                V dirX = a * rot.x + b * rot.y, dirY = b * rot.x - a * rot.y;
-                V acc;
-                float blocked = 0;
-                for (int j = 0; j < s.indirect; ++j) {
-                    float u = (j + .5f) / s.indirect;
-                    V d = disk[j % 64];
-                    V dir = (dirX * d.x + dirY * d.y) * std::sqrt(u) + n * std::sqrt(1 - u);
-                    Contact hit{-1, .77f};
-                    if (!scene.trace(p, dir, hit))
-                        continue;
-                    float weight = sq(1 - hit.distance / .77f);
-                    blocked += weight;
-                    V diffuse = minimum(litHit(p, dir, hit), {1.8f, 1.65f, 1.43f});
-                    acc += diffuse * (weight * .528f);
-                }
-                cache[k] = {acc / s.indirect, n, z, 1 - blocked / s.indirect};
-            }
+        std::array<float, maxIndirect> radial, axial;
+        for (int j = 0; j < s.indirect; ++j) {
+            float u = (j + .5f) / s.indirect;
+            radial[j] = std::sqrt(u);
+            axial[j] = std::sqrt(1 - u);
+        }
+#pragma omp parallel for collapse(2) schedule(dynamic, 4)
+        for (int top = 0; top < h; top += 8)
+            for (int left = 0; left < w; left += 8)
+                for (int y = top; y < std::min(top + 8, h); ++y)
+                    for (int x = left; x < std::min(left + 8, w); ++x) {
+                        int k = y * w + x, sx = std::min(v.w - 1, x * pitch + pitch / 2),
+                            sy = std::min(v.h - 1, y * pitch + pitch / 2);
+                        int i = sy * v.w + sx;
+                        float z = g.depth[i];
+                        if (z > s.focus + 1.68f || z >= farPlane)
+                            continue;
+                        V ray = v.ray(sx, sy);
+                        V n = face(g.surface[i].normal, -ray);
+                        if (dot(n, n) < .94f)
+                            continue;
+                        V p = v.eye + ray * z + n * .00078f;
+                        V a = unit(cross(n, std::abs(n.z) < .98f ? V{0, 0, 1} : V{0, 1, 0})),
+                          b = cross(n, a);
+                        V rot = rotationAt(x, y, s);
+                        V dirX = a * rot.x + b * rot.y, dirY = b * rot.x - a * rot.y;
+                        V acc;
+                        float blocked = 0;
+                        for (int j = 0; j < s.indirect; ++j) {
+                            V d = disk[j % 64];
+                            V dir = (dirX * d.x + dirY * d.y) * radial[j] + n * axial[j];
+                            Contact hit{-1, .77f};
+                            if (!scene.trace(p, dir, hit))
+                                continue;
+                            float weight = sq(1 - hit.distance / .77f);
+                            blocked += weight;
+                            V diffuse = minimum(litHit(p, dir, hit), {1.8f, 1.65f, 1.43f});
+                            acc += diffuse * (weight * .528f);
+                        }
+                        cache[k] = {acc / s.indirect, n, z, 1 - blocked / s.indirect};
+                    }
     }
     V diffuse(int x, int y, float z, V n, float &ao) const {
         V field = ambient(n, s);

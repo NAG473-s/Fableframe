@@ -4,9 +4,40 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
+#if defined(__linux__) && !defined(FABLEFRAME_SCALAR)
+#include <sys/mman.h>
+#endif
+
+#if defined(MADV_HUGEPAGE) && !defined(FABLEFRAME_SCALAR)
+// Let Linux back large, temporary frame arrays with transparent huge pages.
+// Keep the allocation and ownership rules of the standard allocator. The hint
+// covers only complete 2 MiB spans inside this allocation and may be ignored.
+template <class T> struct FrameStorage : std::allocator<T> {
+    template <class U> struct rebind {
+        using other = FrameStorage<U>;
+    };
+    FrameStorage() = default;
+    template <class U> FrameStorage(const FrameStorage<U> &) noexcept {}
+    T *allocate(std::size_t n) {
+        T *buffer = std::allocator<T>::allocate(n);
+        constexpr std::uintptr_t span = 2u << 20;
+        if (n * sizeof(T) >= 2 * span) {
+            auto address = reinterpret_cast<std::uintptr_t>(buffer);
+            auto first = (address + span - 1) & ~(span - 1);
+            auto last = (address + n * sizeof(T)) & ~(span - 1);
+            madvise(reinterpret_cast<void *>(first), last - first, MADV_HUGEPAGE);
+        }
+        return buffer;
+    }
+};
+template <class T> using vector = std::vector<T, FrameStorage<T>>;
+#else
 using std::vector;
+#endif
+
 constexpr float pi = 3.14159265359f;
 constexpr float farPlane = 10000.f;
 

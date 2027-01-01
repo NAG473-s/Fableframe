@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "math.hpp"
-#if defined(__AVX512F__) && !defined(FABLEFRAME_SCALAR)
+#if defined(__AVX__) && !defined(FABLEFRAME_SCALAR)
 #include <immintrin.h>
 #endif
 
@@ -16,6 +16,7 @@ struct Buffer {
     View view;
     vector<float> depth;
     vector<Surface> surface;
+    vector<uint8_t> filter;
     vector<V> emission;
     vector<float> energyFocus;
     bool ortho;
@@ -34,11 +35,32 @@ struct Buffer {
         farthest.resize(cols * rows);
         for (int by = 0; by < rows; ++by) {
             for (int bx = 0; bx < cols; ++bx) {
-                int r = std::min(view.w, tile * (bx + 1)), b = std::min(view.h, tile * (by + 1));
-                float z = 0;
-                for (int y = by * tile; y < b; ++y)
-                    for (int x = bx * tile; x < r; ++x)
-                        z = std::max(z, depth[y * view.w + x]);
+                int left = bx * tile, top = by * tile;
+                int r = std::min(view.w, left + tile), b = std::min(view.h, top + tile);
+                auto row = depth.data() + top * view.w + left;
+                // Unwritten samples are already the largest possible depth.
+                float z = row[0];
+                if (z != farPlane) {
+#if defined(__AVX__) && !defined(FABLEFRAME_SCALAR)
+                    static_assert(tile == 8, "AVX reduction assumes eight rows of eight samples");
+                    if (r - left == tile && b - top == tile) {
+                        auto scan = [&](int y) { return _mm256_loadu_ps(row + y * view.w); };
+                        auto a = _mm256_max_ps(scan(0), scan(1));
+                        auto c = _mm256_max_ps(scan(2), scan(3));
+                        auto d = _mm256_max_ps(scan(4), scan(5));
+                        auto e = _mm256_max_ps(scan(6), scan(7));
+                        auto m = _mm256_max_ps(_mm256_max_ps(a, c), _mm256_max_ps(d, e));
+                        auto h = _mm_max_ps(_mm256_castps256_ps128(m), _mm256_extractf128_ps(m, 1));
+                        h = _mm_max_ps(h, _mm_movehl_ps(h, h));
+                        z = _mm_cvtss_f32(_mm_max_ss(h, _mm_shuffle_ps(h, h, 1)));
+                    } else
+#endif
+                    {
+                        for (int y = top; y < b; ++y)
+                            for (int x = left; x < r; ++x)
+                                z = std::max(z, depth[y * view.w + x]);
+                    }
+                }
                 farthest[by * cols + bx] = z;
             }
         }
