@@ -92,6 +92,37 @@ class Master(unittest.TestCase):
             with Image.open(BytesIO(compressed)) as decoded:
                 self.assertEqual(decoded.tobytes(), picture.tobytes())
 
+    def test_scanline_and_code_boundaries(self):
+        # Exercise first rows, all short channel tails and overlapping
+        # back-references near the 32 KiB dictionary boundary.
+        rng = np.random.default_rng(349)
+        for width, height in [
+            (1, 257),
+            (2, 31),
+            (11, 1),
+            (74, 321),
+            (10923, 8),
+            (32770, 2),
+        ]:
+            with self.subTest(width=width, height=height):
+                data = rng.integers(0, 256, (height, width * 3), dtype=np.uint8)
+                if width > 32768:
+                    for src, length, distance in (
+                        (0, 258, 32768),
+                        (512, 257, 32767),
+                        (1024, 228, 24577),
+                    ):
+                        dest = src + distance
+                        data[0, dest : dest + length] = data[0, src : src + length]
+                if height > 2:
+                    data[1] = data[0]
+                    data[2] = np.roll(data[0], -2)
+                    data[3] = 0
+                packet = pack_rgb(data.tobytes(), (width, height))
+                with Image.open(BytesIO(packet)) as decoded:
+                    self.assertEqual(decoded.size, (width, height))
+                    self.assertEqual(decoded.tobytes(), data.tobytes())
+
     def test_master_round_trip(self):
         location = self.root / "show.mov"
         with patch("fableframe.media.Compact", side_effect=AssertionError):

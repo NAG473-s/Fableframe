@@ -70,15 +70,16 @@ inline int paeth(int a, int b, int c) {
 Bytes predict(const uint8_t *pixels, int w, int h) {
     int row = w * 3;
     Bytes filtered(size_t(row + 1) * h);
+    const Bytes black(row);
 #pragma omp parallel for schedule(static)
     for (int y = 0; y < h; ++y) {
-        const uint8_t *p = pixels + size_t(row) * y, *q = y ? p - row : nullptr;
+        const uint8_t *p = pixels + size_t(row) * y, *q = y ? p - row : black.data();
         uint8_t *dst = filtered.data() + size_t(row + 1) * y;
         int64_t scores[5] = {};
         // Every seventh byte visits all three channels. Score the magnitude of
         // the signed residual instead of penalising negative differences.
         for (int i = 0; i < row; i += 7) {
-            int a = i < 3 ? 0 : p[i - 3], b = q ? q[i] : 0, c = q && i >= 3 ? q[i - 3] : 0;
+            int a = i < 3 ? 0 : p[i - 3], b = q[i], c = i < 3 ? 0 : q[i - 3];
             int pred[5] = {0, a, b, (a + b) >> 1, paeth(a, b, c)};
             for (int f = 0; f < 5; ++f) {
                 int r = std::abs(p[i] - pred[f]);
@@ -87,45 +88,55 @@ Bytes predict(const uint8_t *pixels, int w, int h) {
         }
         int filter = int(std::min_element(scores, scores + 5) - scores);
         *dst++ = uint8_t(filter);
-        for (int i = 0; i < row; ++i) {
-            int a = i < 3 ? 0 : p[i - 3], b = q ? q[i] : 0, c = q && i >= 3 ? q[i - 3] : 0;
-            int prediction = 0;
-            switch (filter) {
-            case 1:
-                prediction = a;
-                break;
-            case 2:
-                prediction = b;
-                break;
-            case 3:
-                prediction = (a + b) >> 1;
-                break;
-            case 4:
-                prediction = paeth(a, b, c);
-                break;
-            }
-            dst[i] = uint8_t(p[i] - prediction);
+        // Dispatch once per scanline. The three leading bytes reference a
+        // black left neighbor. The upper neighbor of the first row is black.
+        if (filter == 0) {
+            std::memcpy(dst, p, row);
+        } else if (filter == 1) {
+            std::memcpy(dst, p, 3);
+            for (int i = 3; i < row; ++i)
+                dst[i] = uint8_t(p[i] - p[i - 3]);
+        } else if (filter == 2) {
+            for (int i = 0; i < row; ++i)
+                dst[i] = uint8_t(p[i] - q[i]);
+        } else if (filter == 3) {
+            for (int i = 0; i < 3; i++)
+                dst[i] = uint8_t(p[i] - (q[i] >> 1));
+            for (int i = 3; i < row; ++i)
+                dst[i] = uint8_t(p[i] - ((p[i - 3] + q[i]) >> 1));
+        } else {
+            // Paeth(0, b, 0) always predicts b.
+            for (int i = 0; i < 3; i++)
+                dst[i] = uint8_t(p[i] - q[i]);
+            for (int i = 3; i < row; i++)
+                dst[i] = uint8_t(p[i] - paeth(p[i - 3], q[i], q[i - 3]));
         }
     }
     return filtered;
 }
 
 struct Bits {
-    uint32_t pending = 0;
+    // At most 31 buffered bits and 16 incoming bits. Emit a word at a time.
+    uint64_t pending = 0;
     int count = 0;
     Bytes data;
     void put(uint32_t code, int n) {
-        pending |= code << count;
+        pending |= uint64_t(code) << count;
         count += n;
-        while (count >= 8) {
+        if (count >= 32) {
+            for (int i = 0; i < 4; i++)
+                data.push_back(uint8_t(pending >> (8 * i)));
+            pending >>= 32;
+            count -= 32;
+        }
+    }
+    void align() {
+        while (count > 0) {
             data.push_back(uint8_t(pending));
             pending >>= 8;
             count -= 8;
         }
-    }
-    void align() {
-        if (count)
-            put(0, 8 - count);
+        count = 0;
     }
 };
 
@@ -201,6 +212,20 @@ constexpr int distBase[] = {1,    2,    3,    4,    5,    7,    9,    13,    17,
                             1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
 constexpr int order[] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 
+// Map every legal length and distance to its DEFLATE symbol once.
+// Matching no longer performs two binary searches per back-reference.
+template <int maximum, size_t N> constexpr auto slots(const int (&base)[N]) {
+    std::array<uint8_t, maximum + 1> result{};
+    for (size_t i = 0; i < N; ++i) {
+        int end = i + 1 < N ? base[i + 1] : maximum + 1;
+        for (int value = base[i]; value < end; ++value)
+            result[value] = uint8_t(i);
+    }
+    return result;
+}
+constexpr auto lengthSlot = slots<258>(lenBase);
+constexpr auto distanceSlot = slots<32768>(distBase);
+
 struct Token {
     uint16_t symbol, delta;
     uint8_t slot, extra;
@@ -233,8 +258,8 @@ Bytes block(const uint8_t *src, int size, bool final) {
             ++literals.hist[src[i++]];
             continue;
         }
-        int symbol = int(std::upper_bound(lenBase, lenBase + 29, length) - lenBase) - 1;
-        int slot = int(std::upper_bound(distBase, distBase + 30, dist) - distBase) - 1;
+        int symbol = lengthSlot[length];
+        int slot = distanceSlot[dist];
         tokens.push_back({uint16_t(257 + symbol), uint16_t(dist - distBase[slot]), uint8_t(slot),
                           uint8_t(length - lenBase[symbol])});
         ++literals.hist[257 + symbol];
@@ -303,7 +328,11 @@ Bytes compress(const Bytes &filtered) {
     }
     if (failed)
         throw std::bad_alloc();
+    size_t size = 6;
+    for (const auto &part : slices)
+        size += part.size();
     Bytes result{0x78, 0x9c};
+    result.reserve(size);
     for (auto &s : slices)
         result.insert(result.end(), s.begin(), s.end());
     put32(result, adler32(filtered));
