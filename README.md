@@ -67,6 +67,35 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 
 For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Parallel compositing requires an importable function whose output depends only on the current frame and time. Use one job for effects that rely on earlier frames. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison. The [capacity probe](benchmarks/README.md#estimate-the-cost-of-a-new-render) estimates time and optional compute cost from full-resolution samples across all nine shots on the current machine.
 
+### Share render work across machines
+
+Use the same trusted scene, source revision, dependencies and render settings
+on each machine. Run one of the first two commands on each worker. The two
+machines can have independent caches. Copy the completed ZIPs to the finishing
+machine and run the third command there.
+
+```sh
+uv run --frozen python -m fableframe examples.test663 renders/one.zip --part 1/2 --jobs 4
+uv run --frozen python -m fableframe examples.test663 renders/two.zip --part 2/2 --jobs 4
+uv run --frozen python -m fableframe examples.test663 renders/short.mp4 --jobs 4 --master renders/short.mov --from-parts renders/one.zip renders/two.zip
+```
+
+Each worker takes a share of the shutter samples. More expensive frames are
+assigned first. Repeating the same command after an interruption reuses that
+worker's finished plates. Keep the cache on persistent storage when a worker
+can be interrupted. Workers only need the 3D dependencies. They produce
+lossless PNGs and a manifest of SHA-256 checksums. The program performs no
+network transfer and provisions no infrastructure.
+
+Supply each part once, in any order. The finishing machine checks the complete
+set, source and shot identifiers, PNG dimensions, decoding and checksums before
+adding new plates to the cache. Use archives from trusted workers. A checksum
+can detect a damaged transfer but cannot authenticate the sender. A conflicting
+local plate is left in place. Use a fresh `--cache` directory to isolate a
+different render. The final pass applies graphics in edit order and adds the
+soundtrack once. For consistent floating-point results, compare a sample on
+the target machines before combining renders from different CPU architectures.
+
 ## Movie export
 
 The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. The same encoder writes the renderer’s RGB plate cache. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.

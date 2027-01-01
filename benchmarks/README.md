@@ -104,6 +104,28 @@ Parallel workers now take the longest exposures first, after any frames explicit
 
 A scheduling simulation assigned each of the 612 frames to the next available worker, with each shutter sample costing one time unit. The longest worker queue dropped from 2,086 to 2,078 units with four workers and from 142 to 136 units with 64 workers. The simulation assumes equal sample costs and no overhead. It does not measure a cloud instance or predict its actual runtime.
 
+### Sharing the take without a shared filesystem
+
+The [part planner](../fableframe/parts.py) assigns each unique plate to one
+machine before checking for local cache hits. This keeps the assignments stable
+when any worker restarts. On Test 663 the unit of work in the table is one
+shutter sample. The comparison splits the timeline into consecutive sections
+with equal frame counts (rounded down at each boundary).
+
+| Machines | Consecutive sections, smallest to largest | Balanced parts, smallest to largest |
+| ---: | ---: | ---: |
+| 2 | 3,614–4,684 | 4,148–4,150 |
+| 4 | 1,630–3,054 | 2,072–2,078 |
+| 8 | 770–1,624 | 1,034–1,044 |
+| 16 | 380–1,114 | 516–526 |
+
+Every row accounts for the same 8,298 samples and 612 frames. The table measures
+work distribution only. Props, ray visibility and machine performance also
+affect elapsed time. On this Linux host a two-part CLI test with independent
+caches rendered 12 draft frames of the armature study at 128 × 192. Reversing
+the archive order at assembly gave the same MP4 and MOV bytes as a standalone
+render.
+
 ### What changed
 
 - Each worker evaluates one frame at a time. Shared vertices are projected once per view.
