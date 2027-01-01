@@ -1,0 +1,225 @@
+"""Named joint hierarchies, two-link IK and linear blend skinning.
+
+Bind coordinates are in metres, Z up, looking along -Y. A joint's local axes
+match the model axes in the bind pose. Posing changes joint rotations, leaving
+bone lengths and source geometry intact. The optional root motion is in world
+space. Solvers accept world-space goals.
+"""
+
+from dataclasses import dataclass
+from math import sqrt
+
+import numpy as np
+
+from .geometry import Mesh, ball, merge, normalize, transform, tube
+
+
+def unit(vector):
+    length = np.linalg.norm(vector)
+    if not np.isfinite(length) or length < 1e-8:
+        raise ValueError("Expected a nonzero finite vector")
+    return vector / length
+
+
+def basis(up, front=(0, -1, 0)):
+    """Orthonormal axes with local Z along up and local -Y facing front."""
+    z = unit(np.asarray(up, float))
+    x = np.cross(front, z) * -1
+    if x @ x < 1e-12:
+        x = np.cross(z, np.eye(3)[np.argmin(abs(z))])
+    x = unit(x)
+    return np.column_stack((x, np.cross(z, x), z))
+
+
+def align(source, destination):
+    """Shortest rotation, including the antiparallel case."""
+    a, b = unit(np.asarray(source, float)), unit(np.asarray(destination, float))
+    c = a @ b
+    if c < -0.99999999:
+        axis = unit(np.cross(a, np.eye(3)[np.argmin(abs(a))]))
+        return 2 * np.outer(axis, axis) - np.eye(3)
+    x, y, z = np.cross(a, b)
+    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return np.eye(3) + cross + (cross @ cross) / (1 + c)
+
+
+@dataclass(frozen=True)
+class Joint:
+    """A parent must precede its children. The position is absolute in the bind pose."""
+
+    name: str
+    parent: str | None
+    position: tuple[float, float, float]
+
+
+class Skeleton:
+    def __init__(self, joints):
+        self.joints = tuple(joints)
+        if not self.joints or self.joints[0].parent is not None:
+            raise ValueError("A skeleton needs a root")
+        self.index = {}
+        self.parents = []
+        self.children = [[] for _ in self.joints]
+        for i, j in enumerate(self.joints):
+            if not j.name or j.name in self.index:
+                raise ValueError(f"Missing or duplicate joint name {j.name!r}")
+            if i and j.parent not in self.index:
+                raise ValueError(f"Missing parent for {j.name}")
+            p = self.index.get(j.parent, -1)
+            if p >= 0:
+                self.children[p].append(i)
+            self.parents.append(p)
+            self.index[j.name] = i
+        self.bind = np.array([j.position for j in self.joints], dtype=float)
+        if self.bind.shape != (len(self.joints), 3) or not np.isfinite(self.bind).all():
+            raise ValueError("Every joint needs a finite 3D position")
+        self.offset = self.bind.copy()
+        self.offset[1:] -= self.bind[self.parents[1:]]
+        self.bind.flags.writeable = self.offset.flags.writeable = False
+
+    def pose(self, at=(0, 0, 0), rot=(0, 0, 0)):
+        return Pose(self, at, rot)
+
+    def skin(self, mesh, weights):
+        return Skin(self, mesh, weights)
+
+
+class Pose:
+    """One editable instance of a skeleton. Children follow changes to their parents."""
+
+    def __init__(self, skeleton, at, rot):
+        self.skeleton = skeleton
+        self.local = np.repeat(np.eye(4)[None], len(skeleton.joints), axis=0)
+        self.local[:, :3, 3] = skeleton.offset
+        self.local[0] = transform(at, rot) @ self.local[0]
+        self.world = self.local.copy()
+        self._update(0)
+
+    def _update(self, i):
+        p = self.skeleton.parents[i]
+        self.world[i] = self.world[p] @ self.local[i] if p >= 0 else self.local[i]
+        for child in self.skeleton.children[i]:
+            self._update(child)
+
+    def matrix(self, joint):
+        """Map geometry authored around a joint's local origin into world space."""
+        return self.world[self.skeleton.index[joint]].copy()
+
+    def point(self, joint, offset=None):
+        m = self.world[self.skeleton.index[joint]]
+        if offset is not None:
+            return m[:3, 3] + m[:3, :3] @ offset
+        return m[:3, 3].copy()
+
+    def turn(self, joint, rot):
+        """Set a parent-relative Euler rotation in degrees."""
+        i = self.skeleton.index[joint]
+        self.local[i, :3, :3] = transform(rot=rot)[:3, :3]
+        self._update(i)
+        return self
+
+    def orient(self, joint, axes):
+        """Set the orientation of a joint in world space."""
+        i = self.skeleton.index[joint]
+        p = self.skeleton.parents[i]
+        axes = np.asarray(axes, float)
+        if axes.shape != (3, 3) or not np.isfinite(axes).all():
+            raise ValueError("Expected three finite world axes")
+        self.local[i, :3, :3] = self.world[p, :3, :3].T @ axes if p >= 0 else axes
+        self._update(i)
+        return self
+
+    def reach(self, start, middle, end, target, pole):
+        """Aim a limb at a target, bending toward a pole. Return the attained endpoint.
+
+        For an unreachable goal the nearest feasible point is used, never a
+        stretched limb. A pole on the aim axis gets a stable perpendicular.
+        """
+        sk = self.skeleton
+        a, b, c = (sk.index[j] for j in (start, middle, end))
+        if sk.parents[c] != b or sk.parents[b] != a:
+            raise ValueError("IK requires a direct parent, child and grandchild")
+        l1, l2 = np.linalg.norm(sk.offset[[b, c]], axis=1)
+        if min(l1, l2) < 1e-7:
+            raise ValueError("IK bones must have positive lengths")
+        origin = self.world[a, :3, 3].copy()
+        delta = np.asarray(target) - origin
+        length = np.linalg.norm(delta)
+        direction = unit(delta) if length > 1e-8 else unit(self.point(middle) - origin)
+        bend = np.asarray(pole) - origin
+        bend -= direction * (direction @ bend)
+        if bend @ bend < 1e-10:
+            fallback = np.eye(3)[np.argmin(abs(direction))]
+            bend = fallback - direction * (direction @ fallback)
+        bend = unit(bend)
+        d = np.clip(length, abs(l1 - l2) + 1e-8, l1 + l2)
+        along = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+        elbow = direction * along + bend * sqrt(max(0, l1 * l1 - along * along))
+        # Swing the upper link from its resting orientation in the parent frame.
+        parent = sk.parents[a]
+        base = np.eye(3) if parent < 0 else self.world[parent, :3, :3]
+        upper = align(base @ sk.offset[b], elbow) @ base
+        lower = align(upper @ sk.offset[c], direction * d - elbow) @ upper
+        self.local[a, :3, :3] = base.T @ upper
+        self.local[b, :3, :3] = upper.T @ lower
+        self._update(a)
+        return self.point(end)
+
+    def deform_matrix(self, joint):
+        """Map a rigid part authored in bind coordinates to the current pose."""
+        m = self.matrix(joint)
+        m[:3, 3] -= m[:3, :3] @ self.skeleton.bind[self.skeleton.index[joint]]
+        return m
+
+    def debug_mesh(self, width=0.012, color="ffc450", joints="25daca"):
+        """Draw bone segments and joint centers for pose and contact inspection."""
+        parts = []
+        for i, p in enumerate(self.skeleton.parents):
+            a = self.world[i, :3, 3]
+            parts.append(ball(a, width * 1.5, joints, n=10))
+            if p < 0:
+                continue
+            b = self.world[p, :3, 3]
+            if np.linalg.norm(b - a) > 1e-6:
+                parts.append(
+                    tube([b, b * 0.79 + a * 0.21, a], [width / 3, width, width / 3], color, n=6)
+                )
+        return merge(parts)
+
+
+class Skin:
+    """Cached sparse per-joint weights for vertices authored in the bind pose."""
+
+    def __init__(self, skeleton, mesh, weights):
+        self.skeleton = skeleton
+        self.mesh = mesh
+        n = len(mesh.vertices)
+        self.influences = []
+        totals = np.zeros(n, np.float32)
+        for joint, values in weights.items():
+            if joint not in skeleton.index:
+                raise ValueError(f"Unknown joint {joint}")
+            w = np.broadcast_to(np.asarray(values, np.float32), (n,))
+            if not np.isfinite(w).all() or np.any(w < 0):
+                raise ValueError("Weights must be finite and nonnegative")
+            active = np.flatnonzero(w)
+            self.influences.append((joint, active, w[active, None]))
+            totals += w
+        if np.any(totals <= 0):
+            raise ValueError("Every vertex needs at least one influence")
+        for _, indices, w in self.influences:
+            w /= totals[indices, None]
+
+    def deform(self, pose):
+        if pose.skeleton is not self.skeleton:
+            raise ValueError("Pose belongs to another skeleton")
+        v = self.mesh.vertices.copy()
+        v[:, :6] = 0
+        for name, indices, w in self.influences:
+            mat = pose.deform_matrix(name).astype(np.float32)
+            source = self.mesh.vertices[indices, :6]
+            target = source.reshape(-1, 3) @ mat[:3, :3].T
+            target[::2] += mat[:3, 3]
+            v[indices, :6] += target.reshape(-1, 6) * w
+        v[:, 3:6] = normalize(v[:, 3:6])
+        return Mesh(v, self.mesh.faces)

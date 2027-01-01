@@ -1,6 +1,21 @@
 """Fableframe — a small, headless studio for character animation."""
 
+from .biped import Anatomy, human_skeleton
 from .geometry import Material, Mesh, merge
 from .renderer import Camera, Lighting, render
+from .skeleton import Joint, Pose, Skeleton, Skin
 
-__all__ = ["Camera", "Lighting", "Material", "Mesh", "merge", "render"]
+__all__ = [
+    "Anatomy",
+    "Camera",
+    "Joint",
+    "Lighting",
+    "Material",
+    "Mesh",
+    "Pose",
+    "Skeleton",
+    "Skin",
+    "human_skeleton",
+    "merge",
+    "render",
+]
