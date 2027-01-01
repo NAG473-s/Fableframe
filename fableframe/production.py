@@ -54,6 +54,7 @@ class Take:
                 "biped.py",
                 "skeleton.py",
                 "groom.py",
+                "effects.py",
             )
         ]
         files += sorted((ROOT / "native").glob("*.?pp"))

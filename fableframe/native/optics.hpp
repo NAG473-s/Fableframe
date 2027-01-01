@@ -97,3 +97,84 @@ static void finish_frame(const V *image, uint8_t *rgb, int count) {
         rgb[3 * i + 2] = film(c.z, grain);
     }
 }
+
+// Scatter visible light into lens disks. A small spark in front of a distant
+// tree must stay sharp. A nearer spark over the subject should form bokeh.
+// Quantize the disk radius to eighths of a pixel and precompute the scanlines.
+// Adding each span by its two endpoints keeps the work linear in the diameter.
+static vector<V> focusEmission(const Buffer &g, const Settings &s, float aperture) {
+    if (g.emission.empty())
+        return {};
+    int w = g.view.w, h = g.view.h;
+    constexpr int resolution = 8;
+    int limit = int(std::min(72.f, h * .023f) * resolution);
+    struct Row {
+        int dy, halfWidth;
+        float core, edge;
+    };
+    vector<vector<Row>> filters(limit + 1);
+    for (int k = 1; k <= limit; ++k) {
+        float r = float(k) / resolution;
+        float area = 0;
+        auto &rows = filters[k];
+        for (int dy = -int(r + .5f); dy <= int(r + .5f); ++dy) {
+            float extent = std::sqrt(std::max(0.f, r * r - float(dy * dy)));
+            float cover = sat(r + .5f - std::abs(dy));
+            int half = int(std::max(0.f, extent - .5f));
+            float core = cover * sat(extent * 2);
+            float edge = cover * sat(extent - half - .5f);
+            if (core == 0)
+                continue;
+            rows.push_back({dy, half, core, edge});
+            area += (2 * half + 1) * core + 2 * edge;
+        }
+        for (Row &row : rows) {
+            row.core /= area;
+            row.edge /= area;
+        }
+    }
+
+    vector<V> field(w * h);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            int i = y * w + x;
+            V c = g.emission[i];
+            float total = luma(c);
+            if (total <= 0)
+                continue;
+            float diopters = g.energyFocus[i] / total;
+            float r = aperture * std::abs(diopters - 1.f / s.focus);
+            int k = int(std::min(float(limit), r * resolution + .5f));
+            if (k <= resolution / 2) {
+                field[i] += c;
+                if (x + 1 < w)
+                    field[i + 1] -= c;
+                continue;
+            }
+            for (auto line : filters[k]) {
+                int row = y + line.dy;
+                if (unsigned(row) >= unsigned(h))
+                    continue;
+                V *out = field.data() + row * w;
+                int a = x - line.halfWidth, b = x + line.halfWidth + 1;
+                if (a > 0) {
+                    out[a - 1] += c * line.edge;
+                    out[a] += c * (line.core - line.edge);
+                } else
+                    out[0] += c * line.core;
+                if (b < w)
+                    out[b] -= c * (line.core - line.edge);
+                if (b + 1 < w)
+                    out[b + 1] -= c * line.edge;
+            }
+        }
+#pragma omp parallel for
+    for (int y = 0; y < h; ++y) {
+        V sum;
+        for (int x = 0; x < w; ++x) {
+            sum += field[y * w + x];
+            field[y * w + x] = maximum(sum, {});
+        }
+    }
+    return field;
+}

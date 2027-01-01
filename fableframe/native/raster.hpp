@@ -14,6 +14,7 @@ struct Buffer {
     vector<float> depth;
     vector<Surface> surface;
     vector<V> emission;
+    vector<float> energyFocus;
     bool ortho;
     Buffer(View v, bool shadow)
         : view(v), depth(v.w * v.h, farPlane), surface(shadow ? 0 : v.w * v.h), ortho(shadow) {}
@@ -86,8 +87,13 @@ struct Buffer {
                                 std::swap(from, to);
                             return from.y < to.y || (from.y == to.y && from.x > to.x);
                         };
-                        if (ownsEdge(wa, q, r) && ownsEdge(wb, r, p) && ownsEdge(wc, p, q))
-                            emission[i] += (a.color * wa + b.color * wb + c.color * wc) * z;
+                        if (ownsEdge(wa, q, r) && ownsEdge(wb, r, p) && ownsEdge(wc, p, q)) {
+                            V c0 = a.color * wa + b.color * wb + c.color * wc;
+                            emission[i] += c0 * z;
+                            // Accumulate luminance times reciprocal depth so
+                            // the lens sees a particle at its own distance.
+                            energyFocus[i] += luma(c0);
+                        }
                         continue;
                     }
                     depth[i] = z;
@@ -134,8 +140,10 @@ struct Buffer {
         constexpr float near = .025f;
         vector<int> additive;
         for (int i = 0; i < nt + int(additive.size()); ++i) {
-            if (i == nt)
+            if (i == nt) {
                 emission.resize(depth.size());
+                energyFocus.resize(depth.size());
+            }
             Triangle t = indices[i < nt ? i : additive[i - nt]];
             const Vertex &a = local[t.a], &b = local[t.b], &c = local[t.c];
             int mat = int(a.material);

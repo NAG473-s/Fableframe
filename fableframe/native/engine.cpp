@@ -64,14 +64,19 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
         for (int i = 0; i < int(radius.size()); ++i)
             src[i] = mix(hdr[i], soft[i], smooth(2.f, 6.f, radius[i]));
     }
+    auto energy = focusEmission(g, s, aperture);
     vector<V> image(w * h), bright(w * h);
 #pragma omp parallel for schedule(dynamic, 8)
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             V pixel;
             for (int dy = 0; dy < ss; ++dy)
-                for (int dx = 0; dx < ss; ++dx)
-                    pixel += defocus(src, radius, x * ss + dx, y * ss + dy, g, s.quality ? 48 : 12);
+                for (int dx = 0; dx < ss; ++dx) {
+                    int u = x * ss + dx, v = y * ss + dy;
+                    pixel += defocus(src, radius, u, v, g, s.quality ? 48 : 12);
+                    if (!energy.empty())
+                        pixel += energy[v * g.view.w + u];
+                }
             pixel = pixel * (s.exposure / (ss * ss));
             image[y * w + x] = pixel;
             bright[y * w + x] = pixel * sat((luma(pixel) - .7f) * .85f);
@@ -130,11 +135,8 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
         scatterSkin(hdr, camera, s);
         atmosphere(hdr, camera, sun, s);
 #pragma omp parallel for
-        for (int i = 0; i < w * h; ++i) {
+        for (int i = 0; i < w * h; ++i)
             hdr[i] += gloss[i];
-            if (!camera.emission.empty())
-                hdr[i] += camera.emission[i];
-        }
         develop(hdr, camera, s, rgb);
         return 0;
     } catch (const std::exception &) {
