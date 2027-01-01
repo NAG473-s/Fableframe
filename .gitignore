@@ -4,3 +4,12 @@ __pycache__/
 /renders/
 /.cache/
 .ruff_cache/
+
+# Local credentials and per-user settings.
+.aws/
+.cli-input.*/
+.codex/auth.json
+.codex/config.toml
+.env
+.env.*
+!.env.example

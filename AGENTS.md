@@ -1,3 +1,10 @@
+# Fableframe
+
+When committing on behalf of the repository owner, use the owner's GitHub
+NoReply address for both author and committer. Verify both identities before
+pushing from a fresh checkout. Keep private AWS profiles, credentials and
+local login files out of version control.
+
 <!-- BEGIN AWS Agent Toolkit rules -->
 <!-- AWS project guidance from https://github.com/aws/agent-toolkit-for-aws/blob/main/rules/aws-starter-rules.md | Apache-2.0 | Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved. -->
 # AWS Guidance for the new AWS experience
