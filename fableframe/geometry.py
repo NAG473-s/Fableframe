@@ -1,0 +1,199 @@
+"""Parametric surfaces, swept shapes and rigid transforms. Z up, front faces -Y."""
+
+from enum import IntEnum
+from functools import lru_cache
+
+import numpy as np
+
+
+class Material(IntEnum):
+    MATTE = 0
+    SKIN = 1
+    METAL = 2
+    HAIR = 3
+    EYE = 4
+    FABRIC = 5
+    GLOW = 6
+    UNLIT = 7
+    GEM = 8
+    STONE = 10
+
+
+@lru_cache(maxsize=512)
+def rgb(code):
+    """sRGB hex to linear light."""
+    a = np.array(list(bytes.fromhex(code.lstrip("#"))), np.float32) / 255
+    return np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+
+
+def normalize(a):
+    return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-10)
+
+
+def transform(at=(0, 0, 0), rot=(0, 0, 0), scale=1):
+    """Local scale, Euler rotation in degrees, then translation."""
+    x, y, z = np.deg2rad(rot)
+    a, b, c = np.cos([x, y, z])
+    d, e, f = np.sin([x, y, z])
+    m = np.eye(4, dtype=np.float32)
+    m[:3, :3] = (
+        np.array(
+            [
+                [b * c, c * d * e - a * f, a * c * e + d * f],
+                [b * f, a * c + d * e * f, a * e * f - c * d],
+                [-e, b * d, a * b],
+            ]
+        )
+        * scale
+    )
+    m[:3, 3] = at
+    return m
+
+
+class Mesh:
+    def __init__(self, vertices, faces):
+        self.vertices = vertices
+        self.faces = faces
+
+    def moved(self, matrix):
+        v = self.vertices.copy()
+        rotation = matrix[:3, :3]
+        v[:, :3] = self.vertices[:, :3] @ rotation.T + matrix[:3, 3]
+        v[:, 3:6] = self.vertices[:, 3:6] @ np.linalg.inv(rotation)
+        return Mesh(v, self.faces)
+
+    def place(self, at=(0, 0, 0), rot=(0, 0, 0), scale=1):
+        return self.moved(transform(at, rot, scale))
+
+
+def merge(parts):
+    parts = list(parts)
+    lengths = [len(p.vertices) for p in parts]
+    v = np.empty((sum(lengths), 12), np.float32)
+    f = np.empty((sum(len(p.faces) for p in parts), 3), np.int32)
+    i = j = 0
+    for p, n in zip(parts, lengths):
+        v[i : i + n] = p.vertices
+        np.add(p.faces, i, out=f[j : j + len(p.faces)])
+        i += n
+        j += len(p.faces)
+    return Mesh(v, f)
+
+
+@lru_cache(maxsize=512)
+def topology(rows, cols):
+    a = (np.arange(rows - 1)[:, None] * cols + np.arange(cols - 1)).ravel()
+    return (
+        np.stack([a, a + 1, a + cols, a + cols, a + 1, a + cols + 1], axis=1)
+        .reshape(-1, 3)
+        .astype(np.int32)
+    )
+
+
+def surface(points, color, mat=0, uv=None, normals=None, closed=False):
+    """Create a mesh from an ordered rows x columns grid of 3D points."""
+    p = np.asarray(points, dtype=np.float32)
+    nr, nc, _ = p.shape
+    if normals is None:
+        dy, dx = np.gradient(p, axis=(0, 1))
+        if closed:
+            dx[:, 0] = dx[:, -1] = p[:, 1] - p[:, -2]
+        normals = normalize(np.cross(dx, dy))
+    v = np.empty((nr, nc, 12), np.float32)
+    v[:, :, :3], v[:, :, 3:6] = p, normals
+    v[:, :, 6:9] = rgb(color) if isinstance(color, str) else color
+    if uv is None:
+        v[:, :, 9] = np.linspace(0, 1, nc)
+        v[:, :, 10] = np.linspace(0, 1, nr)[:, None]
+    else:
+        v[:, :, 9:11] = uv
+    v[:, :, 11] = mat
+    return Mesh(v.reshape(-1, 12), topology(nr, nc))
+
+
+def xyz(x, y, z):
+    return np.stack(np.broadcast_arrays(x, y, z), axis=-1)
+
+
+def rings(profile, color, mat=0, n=48, arc=(-180, 180), power=1):
+    """Loft elliptical sections (z, radius x, radius y[, y offset])."""
+    cols = np.asarray(profile, dtype=np.float32).T[:, :, None]
+    z, rx, ry = cols[:3]
+    off = cols[3] if len(cols) > 3 else 0
+    a = np.deg2rad(np.linspace(*arc, n + 1))
+    u, v = np.sin(a), -np.cos(a)
+    if power != 1:
+        u, v = [np.sign(i) * abs(i) ** power for i in (u, v)]
+    return surface(xyz(u * rx, off + v * ry, z), color, mat, closed=arc[1] - arc[0] == 360)
+
+
+@lru_cache(maxsize=32)
+def sphere_grid(n):
+    v = np.linspace(-np.pi / 2, np.pi / 2, max(4, n // 2) + 1)[:, None]
+    u = np.linspace(-np.pi, np.pi, n + 1)
+    return xyz(np.cos(v) * np.sin(u), -np.cos(v) * np.cos(u), np.sin(v)).astype(np.float32)
+
+
+def ball(center, radius, color, mat=0, n=24, rot=None, power=1):
+    grid = sphere_grid(n)
+    if power != 1:
+        grid = np.sign(grid) * np.abs(grid) ** power
+    p = grid * radius
+    normals = normalize(np.sign(grid) * np.abs(grid) ** (2 / power - 1) / radius)
+    if rot is not None:
+        m = transform(rot=rot)[:3, :3].T
+        p, normals = p @ m, normals @ m
+    return surface(p + center, color, mat, normals=normals)
+
+
+def spline(points, steps):
+    """Catmull-Rom interpolation through positions or arbitrary control values."""
+    p = np.asarray(points)
+    s = np.linspace(0, len(p) - 1, steps)
+    i = np.minimum(s.astype(int), len(p) - 2)
+    u = (s - i).reshape((-1,) + (1,) * (p.ndim - 1))
+    a, b, c, d = p[np.maximum(i - 1, 0)], p[i], p[i + 1], p[np.minimum(i + 2, len(p) - 1)]
+    return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)))
+
+
+def tube(path, radius, color, mat=0, n=12, steps=None, up=(0, 0, 1), flat=1):
+    """Variable-width sweep using parallel transport along a centerline."""
+    p = np.asarray(path, float)
+    r = np.broadcast_to(np.asarray(radius), (len(p),))
+    if steps:
+        p = spline(p, steps)
+        r = np.maximum(0.00001, spline(r, steps))
+    t = normalize(np.gradient(p, axis=0))
+    if abs(t[0] @ up) > 0.97:
+        up = np.eye(3)[np.argmin(np.abs(t[0]))]
+    a = np.empty_like(p)
+    last = np.cross(t[0], up)
+    for i, axis in enumerate(t):
+        last = last - axis * (last @ axis)
+        last /= max(1e-12, float(last @ last) ** 0.5)
+        a[i] = last
+    b = np.cross(t, a)
+    angle = np.linspace(0, np.pi * 2, n + 1)[None, :, None]
+    offset = np.cos(angle) * a[:, None, :] + np.sin(angle) * b[:, None, :] * flat
+    return surface(p[:, None, :] + r[:, None, None] * offset, color, mat, closed=True)
+
+
+def hoop(center, radii, width, color, mat=0, rot=(0, 0, 0), n=48, sides=10):
+    rx, ry = np.broadcast_to(radii, (2,))
+    a = np.linspace(0, np.pi * 2, n + 1)
+    b = np.linspace(0, np.pi * 2, sides + 1)[:, None]
+    p = xyz(
+        (rx + width * np.cos(b)) * np.sin(a), -(ry + width * np.cos(b)) * np.cos(a), width * np.sin(b)
+    )
+    normals = xyz(np.cos(b) * np.sin(a), -np.cos(b) * np.cos(a), np.sin(b))
+    m = transform(rot=rot)[:3, :3].T
+    return surface(p @ m + center, color, mat, normals=normals @ m)
+
+
+def gem(at, size, color, mat=Material.GEM, n=6):
+    return rings(
+        [(-1, 0.001, 0.001), (-0.28, 0.94, 0.94), (0.0, 1, 1), (0.62, 0.67, 0.67), (1, 0.001, 0.001)],
+        color,
+        mat,
+        n=n,
+    ).place(at, scale=size)

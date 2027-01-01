@@ -1,0 +1,18 @@
+[project]
+name = "fableframe"
+version = "0.1.0"
+description = "A headless 3D animation studio with a custom CPU renderer"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26,<3",
+    "pillow>=11,<14",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 104
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "RUF", "C4"]

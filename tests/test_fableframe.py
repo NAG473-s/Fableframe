@@ -1,0 +1,152 @@
+"""Integration checks for the CPU renderer, time mapping and export."""
+
+import json
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+import examples.test663 as film
+from examples.test663 import cards
+from fableframe import Camera, Lighting, Material, Mesh, merge, render
+from fableframe.animation import blink, ease, track
+from fableframe.geometry import ball, surface
+from fableframe.production import Production, Take
+
+
+def square(y, color):
+    return surface([[(-1, y, -1), (1, y, -1)], [(-1, y, 1), (1, y, 1)]], color, Material.UNLIT)
+
+
+def frame(mesh):
+    return render(mesh, Camera((0, -2, 0), (0, 0, 0), 35), Lighting(bloom=0), (80, 80), quality=False)
+
+
+class Rasterizer(unittest.TestCase):
+    def test_depth_order(self):
+        front, back = square(0, "ff0000"), square(0.2, "0000ff")
+        a = frame(merge([front, back]))
+        b = frame(merge([back, front]))
+        self.assertEqual(a.tobytes(), b.tobytes())
+        self.assertGreater(a.getpixel((40, 40))[0], 200)
+
+    def test_near_clipping(self):
+        behind = square(-2.2, "ff0000")
+        empty = frame(merge([]))
+        self.assertEqual(frame(behind).tobytes(), empty.tobytes())
+        crossing = square(0, "ff0000")
+        crossing.vertices[0, 1] = -2.3
+        self.assertNotEqual(frame(crossing).tobytes(), empty.tobytes())
+
+    def test_invalid_inputs(self):
+        mesh = Mesh(np.zeros((1, 12)), np.array([[1, 2, -1]]))
+        with self.assertRaises(ValueError):
+            frame(mesh)
+        with self.assertRaises(ValueError):
+            render(merge([]), Camera(lens=0), Lighting(), size=(80, 80))
+
+    def test_normals_under_nonuniform_scale(self):
+        source = ball((0, 0, 0), 1, "f6b319", n=20)
+        result = source.place(scale=(1, 3, 2))
+        expected = source.vertices[:, 3:6] / [1, 3, 2]
+        np.testing.assert_allclose(result.vertices[:, 3:6], expected, atol=1e-6)
+
+
+class Animation(unittest.TestCase):
+    def test_interpolation(self):
+        keys = ((0, (1, 1)), (2, (3, 5)))
+        self.assertEqual(track(-1, *keys), (1, 1))
+        self.assertEqual(track(1, *keys), (2, 3))
+        self.assertEqual(track(9, *keys), (3, 5))
+        self.assertEqual(blink(1, 1), 1)
+        self.assertEqual(ease(6, 0, 5), 1)
+        with self.assertRaises(ValueError):
+            track(0, (2, 2), (1, 3))
+
+    def test_cold_open(self):
+        take = Take(film, film.SIZE, film.FPS)
+        self.assertEqual(take.count, 612)
+        for i in range(36):
+            self.assertLess(take.render_time(take.at(i)), cards.CLICK)
+        self.assertEqual(film.scene_time(1.5 + 10), 10)
+        self.assertEqual(film.DURATION - 1.5, 24)
+
+    def test_character_rigs_and_all_camera_cuts(self):
+        for time in (0, 4.75, 8, 13, 16, 19.5, 23.75):
+            with self.subTest(time=time):
+                mesh, camera, light = film.scene(film.scene_time(time))
+                image = render(mesh, camera, light, (90, 160), quality=False)
+                self.assertGreater(float(np.asarray(image).std()), 15)
+        from examples.test663.cast import knight
+
+        self.assertTrue(np.isfinite(knight(0, armored=True).vertices).all())
+
+    @unittest.skipUnless(shutil.which("ffprobe"), "Needs FFprobe")
+    def test_soundtrack_length(self):
+        duration = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+                str(film.AUDIO),
+            ]
+        )
+        self.assertAlmostEqual(float(duration), film.DURATION, places=3)
+
+    def test_enemy_is_covered_until_click(self):
+        # Substitute a flat color at the suffix position and check actual visibility.
+        def marker(heal):
+            image = Image.new("RGBA", (540, 602), "black")
+            if heal:
+                ImageDraw.Draw(image).rectangle((258, 423, 476, 493), "#ff00ff")
+            return image
+
+        with patch.object(cards, "card", marker):
+            for t, teaser in [(9.7, True), (7.7, False), (cards.CLICK, False), (11.8, False)]:
+                layer = Image.new("RGBA", (810, 1440))
+                cards.deal(layer, t, teaser)
+                pink = (np.asarray(layer)[:, :, :3] == [255, 0, 255]).all(axis=-1)
+                self.assertEqual(bool(pink.any()), t > cards.CLICK)
+
+
+class Export(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "Needs FFmpeg")
+    def test_reuse_and_encode(self):
+        calls = []
+
+        def sample(t):
+            calls.append(t)
+            return square(0, "ff8822"), Camera((0, -2, 0), (0, 0, 0)), Lighting()
+
+        fixture = SimpleNamespace(
+            scene=sample, scene_time=lambda t: 0, DURATION=0.25, __file__=__file__
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            take = Take(fixture, (64, 96), 12, draft=True)
+            production = Production(take, tmp)
+            out = Path(tmp) / "clip.mp4"
+            production.video(out)
+            self.assertEqual(calls, [0])
+            data = json.loads(
+                subprocess.check_output(
+                    ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)]
+                )
+            )
+            stream = data["streams"][0]
+            self.assertEqual(stream["codec_name"], "h264")
+            self.assertEqual(int(stream["nb_frames"]), 3)
+            self.assertEqual((stream["width"], stream["height"]), (64, 96))
+
+
+if __name__ == "__main__":
+    unittest.main()
