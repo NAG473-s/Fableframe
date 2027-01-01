@@ -93,32 +93,42 @@ def card(heal):
     return art
 
 
-def place(layer, source, x, y, width, angle, glow=0):
-    """Rotate a card, keeping the drop shadow below the foil."""
-    if width < 1:
-        return
-    k = layer.width / W
-    w = round(width * k)
+@lru_cache(maxsize=2)
+def oriented(heal, w, angle, k):
+    """Reuse the two visible cards while only their positions change."""
+    source = card(heal)
     item = source.resize((w, round(source.height * w / source.width)), Image.Resampling.LANCZOS)
     item = item.rotate(angle, Image.Resampling.BICUBIC, expand=True)
-    pos = (round(x * k - item.width / 2), round(y * k - item.height / 2))
     alpha = item.getchannel("A")
     # Filter only the single-channel mask, with room for the falloff.
     extent = round(54 * k)
     mask = Image.new("L", (item.width + 2 * extent, item.height + 2 * extent))
     mask.paste(alpha, (extent, extent))
 
-    def halo(color, sigma, dy, amount):
-        soft = mask.filter(ImageFilter.GaussianBlur(sigma * k))
-        soft = soft.point([round(i * amount) for i in range(256)])
-        shadow = Image.new("RGBA", mask.size, color)
-        shadow.putalpha(soft)
-        layer.alpha_composite(shadow, (pos[0] - extent, pos[1] - extent + round(k * dy)))
+    soft = mask.filter(ImageFilter.GaussianBlur(11 * k))
+    shadow = Image.new("RGBA", mask.size, "#09051c")
+    shadow.putalpha(soft.point([round(i * 0.87) for i in range(256)]))
+    return item, mask, extent, shadow
 
-    halo("#09051c", 11, 12, 0.87)
+
+def place(layer, heal, x, y, width, angle, glow=0):
+    """Keep shadows below the foil while the cards move and rotate."""
+    if width < 1:
+        return
+    k = layer.width / W
+    item, mask, extent, shadow = oriented(heal, round(width * k), angle, k)
+    pos = (round(x * k - item.width / 2), round(y * k - item.height / 2))
+    corner = (pos[0] - extent, pos[1] - extent)
+    layer.alpha_composite(shadow, (corner[0], corner[1] + round(k * 12)))
     if glow:
-        halo("#27ffae", 21, 0, min(glow, 1))
-        halo("#b5ffbd", 5, 0, min(glow * 0.81, 1))
+        for color, sigma, amount in (
+            ("#27ffae", 21, min(glow, 1)),
+            ("#b5ffbd", 5, min(glow * 0.81, 1)),
+        ):
+            soft = mask.filter(ImageFilter.GaussianBlur(sigma * k))
+            halo = Image.new("RGBA", mask.size, color)
+            halo.putalpha(soft.point([round(i * amount) for i in range(256)]))
+            layer.alpha_composite(halo, corner)
     layer.alpha_composite(item, pos)
 
 
@@ -189,12 +199,12 @@ def deal(layer, t, teaser=False):
     left, right, hover, tap, compact = layout(t, teaser)
     highlight = hover * (0.87 + 0.13 * sin(10.47 * t))
     if t < 11.353:
-        place(layer, card(True), *left, glow=highlight)
+        place(layer, True, *left, glow=highlight)
         shimmer(layer, left, t, hover)
-        place(layer, card(False), *right)
+        place(layer, False, *right)
     else:
-        place(layer, card(False), *right)
-        place(layer, card(True), *left, glow=1)
+        place(layer, False, *right)
+        place(layer, True, *left, glow=1)
     if t < CLICK + 0.29:
         px, py = track(
             t,

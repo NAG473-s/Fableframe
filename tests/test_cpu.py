@@ -8,15 +8,69 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+from PIL import Image
 
 from examples import pose_study
 from fableframe import Camera, Lighting, Material, Mesh, merge, render
 from fableframe.geometry import ball, surface
-from fableframe.production import Production, Take, worker_threads
+from fableframe.production import Production, Take, atomic_png, worker_threads
 from fableframe.renderer import _load
 
 
+def stamp(image, t):
+    image.putpixel((0, 0), (round(t * 20), 43, 61))
+    return image
+
+
+def fail_after_start(image, t):
+    if t >= 1:
+        raise ValueError("Invalid graphic")
+    return image
+
+
 class Processor(unittest.TestCase):
+    def test_native_rgb_cache_and_other_png_modes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "plate.png"
+            rgb = Image.new("RGB", (37, 45), "#7bc578")
+            with patch.object(Image.Image, "save", side_effect=AssertionError):
+                atomic_png(path, rgb)
+            with Image.open(path) as cached:
+                self.assertEqual(cached.tobytes(), rgb.tobytes())
+                self.assertEqual(cached.info["srgb"], 0)
+            original = path.read_bytes()
+            with patch("fableframe.production.pack_rgb", side_effect=RuntimeError):
+                with self.assertRaises(RuntimeError):
+                    atomic_png(path, rgb)
+            self.assertEqual(path.read_bytes(), original)
+            rgba = Image.new("RGBA", (37, 45), "#7bc57836")
+            atomic_png(path, rgba)
+            with Image.open(path) as cached:
+                self.assertEqual(cached.tobytes(), rgba.tobytes())
+            rgb.info["icc_profile"] = b"custom profile"
+            atomic_png(path, rgb)
+            with Image.open(path) as cached:
+                self.assertEqual(cached.info["icc_profile"], rgb.info["icc_profile"])
+
+    def test_ordered_composites_and_atomic_failure(self):
+        take = Take(pose_study, (64, 96), 2, draft=True)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            scene = Production(take, root, stamp)
+            for i in range(take.count):
+                image = Image.new("RGB", take.size, (1, 150, i))
+                atomic_png(scene.path(take.at(i)), image)
+            expected = [image.tobytes() for image in scene.frames()]
+            self.assertEqual([image.tobytes() for image in scene.frames(2)], expected)
+            with self.assertRaises(ValueError):
+                list(scene.frames(jobs=0))
+            out = root / "render.mov"
+            out.write_bytes(b"previous movie")
+            scene.composite = fail_after_start
+            with self.assertRaisesRegex(ValueError, "Invalid graphic"):
+                scene.video(out, jobs=2)
+            self.assertEqual(out.read_bytes(), b"previous movie")
+
     def test_thread_budget(self):
         for limit, workers, threads in [
             ("4", 1, 4),

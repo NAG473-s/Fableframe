@@ -56,7 +56,7 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 
 | Option | Effect |
 | --- | --- |
-| `--jobs 4` | Prepare four movie frames in independent processes. Each owns its scene and frame buffers. Export preserves timeline order. The default is one process. |
+| `--jobs 4` | Prepare frames and composite overlays in four independent processes. A small queue passes the results to the encoder in timeline order. The default is one process. |
 | `--ss 2` | Render at twice the width and height for four spatial samples per output pixel. |
 | `--samples 12` | Integrate twelve samples in linear RGB, each with its own subpixel offset and shutter time. |
 | `--shutter 90` | Set a 90° shutter for one quarter of a frame of motion blur. Zero freezes the motion within each exposure. |
@@ -65,11 +65,11 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 | `--silent` | Omit the audio track. |
 | `--cache DIR` | Choose the cache root. |
 
-For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison.
+For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Parallel compositing requires an importable function whose output depends only on the current frame and time. Use one job for effects that rely on earlier frames. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison.
 
 ## Movie export
 
-The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.
+The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. The same encoder writes the renderer’s RGB plate cache. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.
 
 The [compact encoder](fableframe/media/compact.cpp) converts RGB to limited-range Rec. 709 YUV 4:2:0 and calls OpenH264 for AVC High Profile and VisualOn for AAC LC. Use `--qp 18` for the default quality. Lower settings increase quality and file size. The codec libraries are separate dependencies with their own licensing terms. For headers in a custom installation, set `FABLEFRAME_CODEC_PREFIX` to its prefix and make both libraries available to the system linker.
 
@@ -103,7 +103,7 @@ def scene(t):
 Render it with `uv run --frozen python -m fableframe orbit renders/orbit.mp4`.
 
 - Coordinates use Z up. Characters face negative Y. Rotations use degrees. The camera lens uses millimeters on a 36 mm long sensor dimension. Focus defaults to the target distance.
-- Use `surface`, `tube`, `rings`, `ball` and `hoop` to build meshes. Hex colors are sRGB. Numeric lighting and color arrays use linear RGB.
+- Use `surface`, `tube`, `rings`, `ball` and `hoop` to build meshes. Use `tubes` for a batch of identically subdivided sweeps with individual paths, thicknesses and colors. Hex colors are sRGB. Numeric lighting and color arrays use linear RGB.
 - Use `track`, `ease` and `blink` from `fableframe.animation` for time-dependent poses. Each frame should be independently reproducible.
 - Define `exposure(t)` to return a per-shot `Exposure(samples, shutter, indirect)`. List cut times in increasing order in `CUTS`. Both use output seconds. The integrator clamps shutter samples at each camera cut before applying the edit's time map.
 - Optional module hooks include `scene_time(t)` to map the edit to shot time, `composite(image, t)` to draw overlays and `AUDIO` to supply a local audio file. List geometry dependencies in `SOURCES` as paths relative to the scene module when a project spans multiple files.

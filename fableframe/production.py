@@ -4,7 +4,9 @@
 import math
 import os
 import tempfile
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
+from contextlib import closing
 from dataclasses import dataclass, field, fields, replace
 from hashlib import sha256
 from importlib import import_module
@@ -17,6 +19,7 @@ from PIL import Image
 
 from .exposure import Exposure, shot_boundaries
 from .media import export
+from .media.encoders import native, pack_rgb
 from .renderer import _load
 
 ROOT = Path(__file__).parent
@@ -145,29 +148,33 @@ class Production:
         image = self.plate(t)
         return self.composite(image, t) if self.composite else image
 
-    def _render_pending(self, pending, jobs):
-        if jobs == 1:
-            for i in pending:
-                self.plate(self.take.at(i))
-                yield i
-            return
+    def _pool(self, jobs, composite=None):
         if not isinstance(self.take.scene, ModuleType):
             raise ValueError("Parallel rendering requires an importable scene module")
         # Compile once. Each worker loads this shared library into a clean
         # interpreter, avoiding OpenMP state inherited across fork().
         _load()
+        native("master")
         options = {
             f.name: getattr(self.take, f.name)
             for f in fields(self.take)
             if f.init and f.name != "scene"
         }
         threads = worker_threads(jobs)
-        with ProcessPoolExecutor(
+        return ProcessPoolExecutor(
             max_workers=jobs,
             mp_context=get_context("spawn"),
             initializer=start_worker,
-            initargs=(self.take.scene.__name__, options, self.cache, threads),
-        ) as pool:
+            initargs=(self.take.scene.__name__, options, self.cache, threads, composite),
+        )
+
+    def _render_pending(self, pending, jobs):
+        if jobs == 1:
+            for i in pending:
+                self.plate(self.take.at(i))
+                yield i
+            return
+        with self._pool(jobs) as pool:
             submitted = [pool.submit(prepare_one, i) for i in pending]
             try:
                 for future in as_completed(submitted):
@@ -212,9 +219,34 @@ class Production:
                 )
                 last = now
 
-    def video(self, path, audio=None, *, master=None, qp=18):
-        frames = (self.frame(self.take.at(i)) for i in range(self.take.count))
-        export(self.take, frames, path, audio, master=master, qp=qp)
+    def frames(self, jobs=1):
+        """Yield final RGB frames in edit order with bounded lookahead.
+
+        Parallel compositors must be importable, independent functions. When
+        no overlay is requested, read the cached PNGs in the encoder process.
+        """
+        if not isinstance(jobs, int) or jobs < 1:
+            raise ValueError("Use a positive number of parallel jobs")
+        count = self.take.count
+        jobs = min(jobs, count)
+        if jobs == 1 or self.composite is None:
+            for i in range(count):
+                yield self.frame(self.take.at(i))
+            return
+        with self._pool(jobs, self.composite) as pool:
+            # One frame on deck per worker, plus the next one to be encoded.
+            # Waiting in submission order keeps slow frames in their place.
+            pending = deque()
+            for i in range(count):
+                pending.append(pool.submit(composite_one, i))
+                if len(pending) > jobs:
+                    yield pending.popleft().result()
+            while pending:
+                yield pending.popleft().result()
+
+    def video(self, path, audio=None, *, master=None, qp=18, jobs=1):
+        with closing(self.frames(jobs)) as frames:
+            export(self.take, frames, path, audio, master=master, qp=qp)
 
 
 def worker_threads(jobs):
@@ -232,11 +264,11 @@ def worker_threads(jobs):
 _worker = None
 
 
-def start_worker(module, options, cache, threads):
+def start_worker(module, options, cache, threads, composite):
     global _worker
     os.environ["OMP_NUM_THREADS"] = str(threads)
     os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
-    _worker = Production(Take(import_module(module), **options), cache.parent)
+    _worker = Production(Take(import_module(module), **options), cache.parent, composite)
     if _worker.cache != cache:
         raise RuntimeError("Scene or renderer changed while starting frame workers")
 
@@ -247,10 +279,23 @@ def prepare_one(i):
     return i
 
 
+def composite_one(i):
+    return _worker.frame(_worker.take.at(i))
+
+
 def atomic_png(path, image):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
         staged = Path(tmp) / "frame.png"
-        image.save(staged, compress_level=2)
+        # Reuse the lossless MOV encoder for ordinary sRGB plates. Let
+        # Pillow preserve alpha channels and custom profiles on other stills.
+        if (
+            image.mode == "RGB"
+            and image.info in ({}, {"srgb": 0})
+            and image.width * image.height <= 36_000_000
+        ):
+            staged.write_bytes(pack_rgb(image.tobytes(), image.size))
+        else:
+            image.save(staged, compress_level=2)
         os.replace(staged, path)
