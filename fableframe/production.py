@@ -4,14 +4,14 @@
 import math
 import os
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path
 
 from PIL import Image
 
+from .exposure import Exposure, shot_boundaries
 from .media import export
-from .renderer import render
 
 ROOT = Path(__file__).parent
 
@@ -23,14 +23,39 @@ class Take:
     fps: int
     ss: int = 1
     draft: bool = False
+    samples: int | None = None
+    shutter: float | None = None
+    indirect: int | None = None
+    cuts: tuple[float, ...] = field(init=False)
 
     def __post_init__(self):
-        if not (1 <= self.fps <= 240 and self.scene.DURATION > 0):
+        object.__setattr__(self, "cuts", shot_boundaries(self.scene))
+        if not isinstance(self.ss, int) or not 1 <= self.ss <= 4:
+            raise ValueError("Use 1 to 4 spatial samples per axis")
+        if not (
+            isinstance(self.fps, int)
+            and 1 <= self.fps <= 240
+            and self.scene.DURATION > 0
+            and math.isfinite(self.scene.DURATION)
+        ):
             raise ValueError("Invalid frame rate or duration")
         if min(self.size) <= 0 or any(i % 2 for i in self.size):
             raise ValueError("Frame dimensions must be positive and even")
         if self.count < 1:
             raise ValueError("The scene must contain at least one frame")
+        self.exposure(0)
+
+    def exposure(self, t):
+        # A shot can specify its own sampling for close-ups and rapid action.
+        # Explicit command-line overrides always take precedence.
+        fn = getattr(self.scene, "exposure", None)
+        base = Exposure() if self.draft or fn is None else fn(t)
+        overrides = {
+            name: getattr(self, name)
+            for name in ("samples", "shutter", "indirect")
+            if getattr(self, name) is not None
+        }
+        return replace(base, **overrides) if overrides else base
 
     @property
     def count(self):
@@ -43,12 +68,28 @@ class Take:
         return getattr(self.scene, "scene_time", lambda x: x)(t)
 
     def cache_key(self):
-        key = sha256(repr((self.size, self.ss, self.draft, self.fps)).encode())
+        key = sha256(
+            repr(
+                (
+                    self.size,
+                    self.ss,
+                    self.draft,
+                    self.fps,
+                    self.samples,
+                    self.shutter,
+                    self.indirect,
+                    self.cuts,
+                    self.scene.DURATION,
+                )
+            ).encode()
+        )
         script = Path(self.scene.__file__)
         files = [
             ROOT / f
             for f in (
                 "animation.py",
+                "production.py",
+                "exposure.py",
                 "renderer.py",
                 "geometry.py",
                 "biped.py",
@@ -58,7 +99,8 @@ class Take:
             )
         ]
         files += sorted((ROOT / "native").glob("*.?pp"))
-        files += [script.parent / f for f in getattr(self.scene, "SOURCES", [script.name])]
+        files.append(script)
+        files += [script.parent / f for f in getattr(self.scene, "SOURCES", ())]
         for f in files:
             key.update(f.name.encode())
             key.update(f.read_bytes())
@@ -73,7 +115,13 @@ class Production:
         self.cache.mkdir(exist_ok=True, parents=True)
 
     def path(self, t):
-        return self.cache / f"{self.take.render_time(t):012.6f}.png"
+        # Time-remapped stills can share a plate. Motion exposures also depend
+        # on the values of the time map on both sides of the output instant.
+        profile = self.take.exposure(t)
+        stamp = f"{self.take.render_time(t):012.6f}"
+        if profile.samples > 1 and profile.shutter > 0:
+            stamp += f"_{t:012.6f}"
+        return self.cache / f"{stamp}_{profile.samples}_{profile.shutter:g}_{profile.indirect}.png"
 
     def plate(self, t):
         if not math.isfinite(t) or t < 0 or t >= self.take.scene.DURATION:
@@ -83,8 +131,7 @@ class Production:
             with Image.open(path) as image:
                 image.load()
                 return image
-        mesh, cam, lighting = self.take.scene.scene(self.take.render_time(t))
-        image = render(mesh, cam, lighting, self.take.size, self.take.ss, not self.take.draft)
+        image = self.take.exposure(t).integrate(self.take, t)
         atomic_png(path, image)
         return image
 

@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Linear integration of geometry evaluated at distinct instants during exposure."""
+
+import math
+from bisect import bisect_right
+from dataclasses import dataclass
+from functools import lru_cache
+from itertools import pairwise
+
+from .renderer import develop, render
+
+
+@lru_cache(maxsize=64)
+def pixel_pattern(n):
+    """Stratify the two spatial projections of an R2 sequence independently.
+
+    Ordered pairs follow shutter time. The same pattern is used in each frame,
+    so a completely stationary scene stays still, including subpixel details.
+    """
+
+    def axis(step):
+        order = sorted(range(n), key=lambda k: (0.5 + (k + 1) * step) % 1)
+        offsets = [0.0] * n
+        for rank, index in enumerate(order):
+            offsets[index] = (rank + 0.5) / n - 0.5
+        return offsets
+
+    if n == 4:
+        return ((-0.125, -0.375), (0.375, -0.125), (-0.375, 0.125), (0.125, 0.375))
+    return tuple(zip(axis(0.7548776662466927), axis(0.5698402909980532), strict=True))
+
+
+@dataclass(frozen=True)
+class Exposure:
+    """One film frame. Angle is the open fraction of a 360-degree shutter."""
+
+    samples: int = 1
+    shutter: float = 180.0
+    indirect: int = 0
+
+    def __post_init__(self):
+        if not isinstance(self.samples, int) or not 1 <= self.samples <= 256:
+            raise ValueError("Use 1 to 256 shutter samples")
+        if not 0 <= self.shutter <= 360:
+            raise ValueError("Shutter angle must be between 0 and 360 degrees")
+        if not isinstance(self.indirect, int) or not 0 <= self.indirect <= 128:
+            raise ValueError("Use 0 to 128 indirect light rays")
+
+    def interval(self, t, fps, duration, cuts=()):
+        """Clip the exposure at cuts. A cut belongs to the incoming shot."""
+        if self.samples == 1 or self.shutter == 0:
+            return t, t
+        index = bisect_right(cuts, t)
+        previous = cuts[index - 1] if index else 0
+        following = cuts[index] if index < len(cuts) else duration
+        half = self.shutter / (720 * fps)
+        return max(previous, t - half), min(following, t + half)
+
+    def instants(self, t, fps, duration, cuts=()):
+        start, end = self.interval(t, fps, duration, cuts)
+        for k, jitter in enumerate(pixel_pattern(self.samples)):
+            yield start + (end - start) * ((k + 0.5) / self.samples), jitter
+
+    def integrate(self, take, t):
+        """Keep only the running RGB sum and the current subframe in memory."""
+        previous_time = None
+        total = None
+        for time, (x, y) in self.instants(t, take.fps, take.scene.DURATION, take.cuts):
+            moment = take.render_time(time)
+            if moment != previous_time:
+                mesh, camera, light = take.scene.scene(moment)
+                previous_time = moment
+            pixels = render(
+                mesh,
+                camera,
+                light,
+                take.size,
+                take.ss,
+                not take.draft,
+                indirect=self.indirect,
+                jitter=(x / take.ss, y / take.ss),
+                linear=self.samples > 1,
+            )
+            if self.samples == 1:
+                return pixels
+            if total is None:
+                total = pixels
+            else:
+                total += pixels
+        total *= 1 / self.samples
+        return develop(total)
+
+
+def shot_boundaries(scene):
+    cuts = tuple(getattr(scene, "CUTS", ()))
+    if any(not math.isfinite(c) or c < 0 or c > scene.DURATION for c in cuts) or any(
+        b <= a for a, b in pairwise(cuts)
+    ):
+        raise ValueError("Declare increasing camera cuts in output seconds within the film")
+    return cuts

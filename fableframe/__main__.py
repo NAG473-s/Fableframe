@@ -23,6 +23,9 @@ def main():
     parser.add_argument("--size", type=resolution, help="Override pixel dimensions")
     parser.add_argument("--fps", type=int, help="Override frames per second")
     parser.add_argument("--ss", type=int, default=1, choices=[1, 2, 3, 4], help="Samples per axis")
+    parser.add_argument("--samples", type=int, help="Shutter samples per frame, 1 to 256")
+    parser.add_argument("--shutter", type=float, help="Shutter angle from 0 to 360 degrees")
+    parser.add_argument("--indirect", type=int, help="Indirect rays per lighting probe, 0 to 128")
     parser.add_argument("--draft", action="store_true", help="Fewer light and lens samples")
     parser.add_argument("--cache", type=Path, default=Path("renders/plates"))
     parser.add_argument("--clean-plate", action="store_true", help="Skip screen overlays")
@@ -44,7 +47,7 @@ def main():
     size = args.size or spec.SIZE
     fps = args.fps if args.fps is not None else spec.FPS
     try:
-        take = Take(spec, size, fps, args.ss, args.draft)
+        take = Take(spec, size, fps, args.ss, args.draft, args.samples, args.shutter, args.indirect)
         production = Production(
             take, args.cache, None if args.clean_plate else getattr(spec, "composite", None)
         )
