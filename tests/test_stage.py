@@ -44,3 +44,34 @@ class Stage(unittest.TestCase):
                     along = (top - ankle) @ axis
                     np.testing.assert_allclose(along, level, atol=0.0011)
                     self.assertLess(abs(float(pos[: len(base.vertices), 2].min())), 0.00001)
+
+    def test_sparks_keep_their_own_trajectory_after_recoil(self):
+        from examples.test663 import fx
+        from examples.test663.scene import choice, outdoor, strike_pose
+
+        # The chip origins are anchored to the impact on the shield.
+        t = 10.317
+        a, cam = choice(t)
+        b, _ = choice(10.191)
+        parts, _ = fx.glance(a, cam, outdoor(), t - 10.191, strike_pose(False))
+        reference, _ = fx.glance(b, cam, outdoor(), t - 10.191, strike_pose(False))
+        np.testing.assert_array_equal(parts[0].vertices, reference[0].vertices)
+        self.assertFalse(np.array_equal(a.shield, b.shield))
+
+    def test_orb_position_matches_across_cut(self):
+        from examples.test663 import fx
+        from examples.test663.scene import choice, outdoor, reward
+        from fableframe.effects import camera_axes
+        from fableframe.geometry import normalize
+
+        def project(cam, p):
+            d = np.subtract(p, cam.eye)
+            z = d @ normalize(np.subtract(cam.target, cam.eye))
+            right, up = camera_axes(cam)
+            return np.array([d @ right * 16 / 9, -d @ up]) * (cam.lens / (36 * z))
+
+        _, outgoing = choice(13.25)
+        actor, incoming, _ = reward(13.25)
+        _, a = fx.charge(outgoing, outdoor(), 13.25)
+        _, b = fx.spell(actor, incoming, outdoor(), 13.25)
+        np.testing.assert_allclose(project(outgoing, a.point), project(incoming, b.point), atol=0.001)

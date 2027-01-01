@@ -133,15 +133,13 @@ class Faces(unittest.TestCase):
             self.assertFalse((m.vertices[:, 11] == Material.EYE).any())
 
     def test_buddy_closure(self):
-        from unittest.mock import patch
 
         from examples.test663 import story
         from examples.test663.faces import portrait, sculpt
         from examples.test663.features import FacePose, mouth
 
         def opening(t):
-            with patch.object(story, "character", lambda actor: actor):
-                actor = story.reward(t)[0]
+            actor = story.reward(t)[0]
             rim = portrait()[-1]
             lips = mouth(FacePose(actor), rim, sculpt)[0]
             edge = lips.vertices[: len(rim.u)]

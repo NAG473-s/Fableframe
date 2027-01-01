@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """Test 663. Camera, action and lighting cues use seconds after the cold open."""
 
+from functools import lru_cache
 from math import cos, pi, sin
 
 import numpy as np
@@ -8,6 +9,7 @@ import numpy as np
 from fableframe import Camera, Lighting, merge
 from fableframe.animation import blink, curve, ease, track
 
+from . import fx
 from .actors import Action, animate
 from .cast import character
 from .duel import arena_camera, duel
@@ -103,7 +105,7 @@ def teaser(t):
         -4 * alarm + 1.8 * breath,
         0.91,
     )
-    return character(actor), cam
+    return actor, cam
 
 
 def opening(t):
@@ -198,12 +200,7 @@ def opening(t):
         3.8 * flinch - 1.6 * u,
         0.79,
     )
-    return character(actor), cam
-
-
-def battle(t):
-    f = t * FPS
-    return duel(f).meshes(), arena_camera(f)
+    return actor, cam
 
 
 def choice(t):
@@ -257,9 +254,9 @@ def choice(t):
             (13.25, (-14, -7, 27)),
         ),
         left=(
-            0.353 - 0.05 * flinch,
+            0.353 - 0.162 * flinch,
             -0.291 - 0.119 * flinch,
-            0.82 + 0.342 * flinch - 0.119 * snap,
+            0.82 + 0.253 * flinch - 0.119 * snap,
             -17 - 26 * flinch,
             0,
             14,
@@ -297,7 +294,7 @@ def choice(t):
         0.901,
         1.55,
     )
-    return character(actor), cam
+    return actor, cam
 
 
 def reward(t):
@@ -476,7 +473,7 @@ def reward(t):
             0.691,
             1.67 * sin(u * pi) + 1.2 * attack,
         )
-    return character(actor), cam, heal
+    return actor, cam, heal
 
 
 def reaction(t):
@@ -564,33 +561,57 @@ def reaction(t):
         0.879,
         1.7,
     )
-    return character(actor), cam
+    return actor, cam
+
+
+@lru_cache(maxsize=2)
+def strike_pose(tease):
+    """Anchor a burst at impact, independent of the following recoil."""
+    actor, _ = teaser(-1.282) if tease else choice(10.191)
+    return actor.shield
 
 
 def scene(t):
-    heal = 0.0
+    actor = None
+    effects = []
+    light = outdoor()
     if t < 0:
-        cast, cam = teaser(t)
+        actor, cam = teaser(t)
+        effects, light = fx.glance(actor, cam, light, t + 1.282, strike_pose(True))
     elif t < 2.25:
         # A reverse angle on the duel behind the running test grid.
         f = 138.5 + t * 24.65
         cast = duel(f).meshes()
         cam = Camera((2.61 - 1.42 * t, -4.75, 2.21), (0, 0, 1.389), 45, 5.19, 0.682, -2 * t)
+        effects, light = fx.clash(f, cam, light)
     elif t < 136 / 24:
-        cast, cam = opening(t)
+        actor, cam = opening(t)
     elif t < 9.5:
-        cast, cam = battle(t)
+        f = t * FPS
+        cast = duel(f).meshes()
+        cam = arena_camera(f)
+        effects, light = fx.clash(f, cam, light)
     elif t < 13.25:
-        cast, cam = choice(t)
+        actor, cam = choice(t)
+        effects, light = fx.glance(actor, cam, light, t - 10.191, strike_pose(False))
+        if t >= 12.88:
+            effects, light = fx.charge(cam, light, t)
     elif t < 478 / 24:
-        cast, cam, heal = reward(t)
+        actor, cam, heal = reward(t)
+        effects, light = fx.spell(actor, cam, outdoor(heal), t)
     else:
-        cast, cam = reaction(t)
-    return merge([cast, courtyard(SEED), foliage(SEED, t), decorations(t)]), cam, outdoor(heal)
+        actor, cam = reaction(t)
+    if actor is not None:
+        cast = character(actor)
+    world = merge(
+        [cast, courtyard(SEED), foliage(SEED, t), decorations(t), fx.pollen(cam, t), *effects]
+    )
+    return world, cam, light
 
 
 SOURCES = (
     "scene.py",
+    "fx.py",
     "brin.py",
     "faces.py",
     "features.py",

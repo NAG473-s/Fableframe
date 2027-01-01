@@ -3,14 +3,13 @@
 
 from functools import lru_cache
 from math import cos, pi, sin
-from random import Random
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 from fableframe.animation import ease
 from fableframe.finish import film_finish
 
-from .cards import IVORY, MINT, RED, YELLOW, H, W, deal, star, text
+from .cards import IVORY, MINT, RED, YELLOW, H, W, deal, text
 
 INTRO = 1.5
 
@@ -97,45 +96,10 @@ def suite(layer, t):
     layer.alpha_composite(bg)
 
 
-@lru_cache
-def motes():
-    rng = Random(76)
-    return [(rng.random(), rng.random(), rng.uniform(0.4, 2.8), rng.uniform(10, 36)) for _ in range(55)]
-
-
-def dust(layer, t):
-    draw = ImageDraw.Draw(layer)
-    for i, (u, v, r, speed) in enumerate(motes()):
-        x = (W * u + 18 * sin(t * 1.3 + i)) % W
-        y = (v * H - speed * t) % H
-        if 0.24 * W < x < 0.76 * W and 0.25 * H < y < 0.56 * H:
-            continue
-        r *= 1 + 0.43 * sin(i + t * 2.3)
-        draw.ellipse((x - r, y - r, x + r, y + r), (255, 234, 159, 151))
-
-
 def spell(layer, t):
     draw = ImageDraw.Draw(layer)
     amount = ease(t, 13.62, 15.10)
     hp = 20 + round(80 * amount)
-    # The green energy reaches the chest, then the life bar fills.
-    if 12.95 <= t < 14.26:
-        u = ease(t, 12.95, 13.82)
-        points = []
-        fx = Image.new("RGBA", layer.size)
-        brush = ImageDraw.Draw(fx)
-        for j in range(25):
-            a = max(0, u - (24 - j) * 0.015)
-            x = 277 + 136 * a + 141 * sin(2 * pi * a)
-            y = 1066 - 181 * a
-            points.append((x, y))
-            r = j * 2 * (1 - ease(t, 13.82, 14.26))
-            brush.ellipse((x - r, y - r, x + r, y + r), fill="#53ff95")
-        layer.alpha_composite(fx.filter(ImageFilter.GaussianBlur(27)))
-        layer.alpha_composite(fx)
-        if t < 13.96:
-            draw.line(points, "#eaffb8", width=11, joint="curve")
-            star(draw, x, y, 76, "#f1ffdd")
     if 13.25 <= t < 16.25:
         draw.rounded_rectangle((114, 94, 696, 199), 50, fill="#1e102b", outline="#ffdd8f", width=5)
         draw.rounded_rectangle((149, 165, 661, 178), 7, fill="#472441")
@@ -144,21 +108,6 @@ def spell(layer, t):
         )
         text(layer, (242, 128), "BOSS", 39, IVORY)
         text(layer, (504, 129), f"{hp} / 100", 39, MINT if amount > 0.01 else IVORY, mono=True)
-        for k, (u, v, r, s) in enumerate(motes()[:38]):
-            age = (t - 13.55) - v * 1.42
-            if age < 0 or age > 1.17:
-                continue
-            x = 405 + (u - 0.5) * (365 + 449 * age)
-            y = 893 - age * (238 + s * 13)
-            if 238 < x < 577 and 421 < y < 786:
-                continue
-            a = r * 11 * sin(pi * age / 1.17)
-            if k % 3:
-                for width, color in ((0.8, "#00ac75"), (0.55, "#93ffaf")):
-                    draw.line([(x - a, y), (x + a, y)], color, width=max(1, int(a * width)))
-                    draw.line([(x, y - a), (x, y + a)], color, width=max(1, int(a * width)))
-            else:
-                star(draw, x, y, 1.4 * a, "#d4ff80")
         if t >= 14:
             y = 951 - 94 * ease(t, 14, 16.25)
             text(layer, (405, y), "+80 HP", round(106 + 22 * sin(pi * ease(t, 14, 14.29))), MINT, 8)
@@ -185,7 +134,6 @@ def composite(frame, seconds):
     layer = Image.new("RGBA", (W, H))
     layer.alpha_composite(shade(False))
     layer.alpha_composite(shade(True))
-    dust(layer, seconds)
     if t < 0:
         lead = seconds / INTRO
         deal(layer, 9.5 + lead * 1.09, True)
