@@ -1,5 +1,7 @@
 # Licensing
 
+Copyright 2027 Sebastian Rode (Fennrivo Studios)
+
 ## Open-source software
 
 The Fableframe software is licensed under the [Apache License, Version 2.0](LICENSE).
