@@ -4,14 +4,20 @@
 import math
 import os
 import tempfile
-from dataclasses import dataclass, field, replace
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from dataclasses import dataclass, field, fields, replace
 from hashlib import sha256
+from importlib import import_module
+from multiprocessing import get_context
 from pathlib import Path
+from time import perf_counter
+from types import ModuleType
 
 from PIL import Image
 
 from .exposure import Exposure, shot_boundaries
 from .media import export
+from .renderer import _load
 
 ROOT = Path(__file__).parent
 
@@ -139,18 +145,106 @@ class Production:
         image = self.plate(t)
         return self.composite(image, t) if self.composite else image
 
-    def prepare(self):
-        print(f"Frame cache: {self.cache}", flush=True)
-        for i in range(self.take.count):
-            t = self.take.at(i)
-            if not self.path(t).is_file():
-                self.plate(t)
-            if i % 12 == 0 or i == self.take.count - 1:
-                print(f"Prepared {i + 1}/{self.take.count}", flush=True)
+    def _render_pending(self, pending, jobs):
+        if jobs == 1:
+            for i in pending:
+                self.plate(self.take.at(i))
+                yield i
+            return
+        if not isinstance(self.take.scene, ModuleType):
+            raise ValueError("Parallel rendering requires an importable scene module")
+        # Compile once. Each worker loads this shared library into a clean
+        # interpreter, avoiding OpenMP state inherited across fork().
+        _load()
+        options = {
+            f.name: getattr(self.take, f.name)
+            for f in fields(self.take)
+            if f.init and f.name != "scene"
+        }
+        threads = worker_threads(jobs)
+        with ProcessPoolExecutor(
+            max_workers=jobs,
+            mp_context=get_context("spawn"),
+            initializer=start_worker,
+            initargs=(self.take.scene.__name__, options, self.cache, threads),
+        ) as pool:
+            submitted = [pool.submit(prepare_one, i) for i in pending]
+            try:
+                for future in as_completed(submitted):
+                    yield future.result()
+            finally:
+                for future in submitted:
+                    future.cancel()
+
+    def prepare(self, jobs=1, *, priority=()):
+        """Cache frames independently. Only the final encode needs timeline order."""
+        if not isinstance(jobs, int) or jobs < 1:
+            raise ValueError("Use a positive number of parallel jobs")
+        count = self.take.count
+        order = dict.fromkeys((*priority, *range(count)))
+        if len(order) != count:
+            raise ValueError("Priority frame outside the take")
+        pending = {
+            i: self.take.exposure(self.take.at(i)).samples
+            for i in order
+            if not self.path(self.take.at(i)).is_file()
+        }
+        cached = count - len(pending)
+        print(f"Frame cache: {self.cache} ({cached}/{count} ready)", flush=True)
+        if not pending:
+            return
+        jobs = min(jobs, len(pending))
+        if jobs > 1:
+            print(f"Using {jobs} workers with {worker_threads(jobs)} OpenMP thread(s) each", flush=True)
+        total = sum(pending.values())
+        sampled = 0
+        start = last = perf_counter()
+        for ready, i in enumerate(self._render_pending(pending, jobs), cached + 1):
+            sampled += pending[i]
+            now = perf_counter()
+            if now - last >= 30 or ready == count or ready == cached + 1 or ready % 12 == 0:
+                remaining = (total - sampled) * (now - start) / sampled
+                minutes = round(remaining / 60)
+                print(
+                    f"Prepared {ready}/{count} (frame {i}, {sampled}/{total} new samples, "
+                    f"estimated {minutes // 60}h {minutes % 60:02d}m left)",
+                    flush=True,
+                )
+                last = now
 
     def video(self, path, audio=None, *, master=None, qp=18):
         frames = (self.frame(self.take.at(i)) for i in range(self.take.count))
         export(self.take, frames, path, audio, master=master, qp=qp)
+
+
+def worker_threads(jobs):
+    """Split the OpenMP thread budget across independent frame workers."""
+    limit = os.environ.get("OMP_NUM_THREADS", "").split(",", 1)[0].strip()
+    if limit.isdecimal() and int(limit) > 0:
+        cores = int(limit)
+    elif hasattr(os, "sched_getaffinity"):
+        cores = len(os.sched_getaffinity(0))
+    else:
+        cores = os.cpu_count() or 1
+    return max(1, cores // jobs)
+
+
+_worker = None
+
+
+def start_worker(module, options, cache, threads):
+    global _worker
+    os.environ["OMP_NUM_THREADS"] = str(threads)
+    os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+    _worker = Production(Take(import_module(module), **options), cache.parent)
+    if _worker.cache != cache:
+        raise RuntimeError("Scene or renderer changed while starting frame workers")
+
+
+def prepare_one(i):
+    # Return only a frame number. Workers atomically publish their own PNGs.
+    _worker.plate(_worker.take.at(i))
+    return i
 
 
 def atomic_png(path, image):

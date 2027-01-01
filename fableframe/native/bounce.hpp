@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "raster.hpp"
+#if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
+#include <emmintrin.h>
+#endif
 
 // Secondary rays use a compact hierarchy over nearby surfaces. The primary
 // camera and the two shadow passes always use exact rasterized geometry.
@@ -58,6 +61,112 @@ class RayScene {
     const Vertex *vertices;
     const Triangle *indices;
 
+#if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
+    // Collapse two binary levels. Four boxes can now be tested in a single
+    // SIMD operation on x86, without changing triangle order at shared edges.
+    struct alignas(64) Wide {
+        float lo[3][4]{}, hi[3][4]{};
+        int start[4]{};
+        uint8_t count[4]{}, order[8]{}, active{};
+
+        unsigned hits(__m128 x, __m128 y, __m128 z, __m128 ix, __m128 iy, __m128 iz, float limit,
+                      float *enter) const {
+            auto slabs = [&](int k, __m128 p, __m128 inv, __m128 &near, __m128 &far) {
+                __m128 a = _mm_mul_ps(_mm_sub_ps(_mm_load_ps(lo[k]), p), inv);
+                __m128 b = _mm_mul_ps(_mm_sub_ps(_mm_load_ps(hi[k]), p), inv);
+                near = _mm_max_ps(near, _mm_min_ps(a, b));
+                far = _mm_min_ps(far, _mm_max_ps(a, b));
+            };
+            __m128 near = _mm_set1_ps(.0001f), far = _mm_set1_ps(limit);
+            slabs(0, x, ix, near, far);
+            slabs(1, y, iy, near, far);
+            slabs(2, z, iz, near, far);
+            _mm_store_ps(enter, near);
+            return active & _mm_movemask_ps(_mm_cmple_ps(near, far));
+        }
+    };
+    static_assert(sizeof(Wide) == 128);
+    vector<Wide> blocks;
+
+    int pack(int root) {
+        int base = int(blocks.size());
+        blocks.emplace_back();
+        Wide row;
+        int splitAxes[3] = {nodes[root].axis};
+        for (int side = 0; side < 2; ++side) {
+            if (nodes[root].length && side)
+                break;
+            int subtree = nodes[root].length ? root : side ? nodes[root].right : root + 1;
+            const auto &branch = nodes[subtree];
+            splitAxes[side + 1] = branch.axis;
+            for (int j = 0; j < (branch.length ? 1 : 2); ++j) {
+                int k = 2 * side + j;
+                int child = branch.length ? subtree : j ? branch.right : subtree + 1;
+                const auto &desc = nodes[child];
+                row.active |= 1 << k;
+                for (int direction = 0; direction < 3; ++direction) {
+                    row.lo[direction][k] = component(desc.bounds.lo, direction);
+                    row.hi[direction][k] = component(desc.bounds.hi, direction);
+                }
+                row.start[k] = desc.length ? desc.start : pack(child);
+                row.count[k] = uint8_t(desc.length);
+            }
+        }
+        // Pack far-to-near push order, indexed by the direction octant.
+        for (int octant = 0; octant < 8; ++octant) {
+            auto reverse = [&](int i) { return (octant >> splitAxes[i]) & 1; };
+            int a = 2 * reverse(0), b = 2 - a;
+            int i = a + reverse(1 + a / 2), j = b + reverse(1 + b / 2);
+            row.order[octant] = uint8_t((i << 6) | ((i ^ 1) << 4) | (j << 2) | (j ^ 1));
+        }
+        blocks[base] = row;
+        return base;
+    }
+
+    bool traceWide(V p, V dir, V inv, Contact &hit) const {
+        __m128 x = _mm_set1_ps(p.x), y = _mm_set1_ps(p.y), z = _mm_set1_ps(p.z);
+        __m128 ix = _mm_set1_ps(inv.x), iy = _mm_set1_ps(inv.y), iz = _mm_set1_ps(inv.z);
+        int octant = (dir.x < 0 ? 1 : 0) | (dir.y < 0 ? 2 : 0) | (dir.z < 0 ? 4 : 0);
+        struct Entry {
+            int start, count;
+            float near;
+        };
+        // split() bounds the tree to at most 42 midpoint levels plus
+        // 31 balanced levels. The stack holds three pending siblings per
+        // pair of levels, plus the active node.
+        Entry stack[128];
+        stack[0] = {0, 0, 0};
+        int n = 1;
+        while (n) {
+            auto item = stack[--n];
+            if (item.near > hit.distance)
+                continue;
+            if (item.count) {
+                for (int i = item.start; i < item.start + item.count; ++i)
+                    triangles[i].intersect(p, dir, hit);
+                continue;
+            }
+            const auto &node = blocks[item.start];
+            alignas(16) float near[4];
+            unsigned mask = node.hits(x, y, z, ix, iy, iz, hit.distance, near);
+            if (!mask)
+                continue;
+            unsigned order = node.order[octant];
+            if ((mask & (mask - 1)) == 0) {
+                int k = __builtin_ctz(mask);
+                stack[n++] = {node.start[k], node.count[k], near[k]};
+                continue;
+            }
+            for (int j = 0; j < 4; ++j, order >>= 2) {
+                int k = order & 3;
+                stack[n] = {node.start[k], node.count[k], near[k]};
+                n += (mask >> k) & 1;
+            }
+        }
+        return hit.index >= 0;
+    }
+#endif
+
     int split(int first, int last, int depth) {
         Bounds box, centers;
         for (int i = first; i < last; ++i) {
@@ -69,7 +178,7 @@ class RayScene {
         }
         int index = int(nodes.size());
         nodes.push_back({box, first, last - first, 0, 0});
-        if (last - first <= 6 || depth >= 42)
+        if (last - first <= 6)
             return index;
         V span = centers.hi - centers.lo;
         int axis = span.x >= std::max(span.y, span.z) ? 0 : (span.y >= span.z ? 1 : 2);
@@ -78,7 +187,8 @@ class RayScene {
             std::partition(triangles.begin() + first, triangles.begin() + last,
                            [&](const Primitive &t) { return component(t.center(), axis) < pivot; });
         int cut = int(mid - triangles.begin());
-        if (cut == first || cut == last)
+        // Cap recursion on clustered centroids but keep the six-triangle leaf limit.
+        if (cut == first || cut == last || depth >= 42)
             cut = first + (last - first) / 2;
         split(first, cut, depth + 1);
         int right = split(cut, last, depth + 1);
@@ -108,14 +218,22 @@ class RayScene {
         if (!triangles.empty()) {
             nodes.reserve(triangles.size() / 2);
             split(0, int(triangles.size()), 0);
+#if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
+            blocks.reserve(nodes.size() / 3);
+            pack(0);
+            vector<Node>().swap(nodes);
+#endif
         }
     }
     bool trace(V p, V dir, Contact &hit) const {
-        if (nodes.empty())
+        if (triangles.empty())
             return false;
         auto inverse = [](float d) { return std::abs(d) < 1e-10f ? std::copysign(1e10f, d) : 1.f / d; };
         V inv{inverse(dir.x), inverse(dir.y), inverse(dir.z)};
-        int stack[48] = {0}, n = 1;
+#if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
+        return traceWide(p, dir, inv, hit);
+#else
+        int stack[80] = {0}, n = 1;
         while (n) {
             int index = stack[--n];
             const Node &node = nodes[index];
@@ -131,6 +249,7 @@ class RayScene {
             }
         }
         return hit.index >= 0;
+#endif
     }
     void sample(Contact hit, V &normal, V &albedo) const {
         auto tri = indices[hit.index];

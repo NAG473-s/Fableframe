@@ -4,6 +4,7 @@
 import hashlib
 import math
 import os
+import platform
 import subprocess
 import tempfile
 from ctypes import CDLL, POINTER, Structure, byref, c_float, c_int, c_void_p
@@ -25,9 +26,34 @@ class _Settings(Structure):
 @lru_cache(maxsize=1)
 def _load():
     compiler = os.environ.get("CXX", "g++")
-    flags = ["-std=c++17", "-fPIC", "-shared", "-O3", "-fopenmp", "-ffp-contract=fast"]
+    flags = [
+        "-std=c++17",
+        "-fPIC",
+        "-shared",
+        "-O3",
+        "-fopenmp",
+        "-ffp-contract=off",
+        "-fno-math-errno",
+        "-fno-trapping-math",
+    ]
+    if os.environ.get("FABLEFRAME_PORTABLE") == "1":
+        flags.append("-DFABLEFRAME_SCALAR")
+    elif platform.machine().lower() in {"x86_64", "amd64"}:
+        flags.append("-march=native")
+
     sources = [NATIVE / "engine.cpp", *sorted(NATIVE.glob("*.hpp"))]
-    key = hashlib.sha256(str((compiler, flags)).encode())
+    # Include the target instruction set in the filename. A shared cache
+    # can then move between machines without running an incompatible binary.
+    try:
+        macros = subprocess.run(
+            [compiler, *flags, "-dM", "-E", "-x", "c++", "-"],
+            input=b"",
+            stdout=subprocess.PIPE,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as err:
+        raise RuntimeError("The CPU renderer needs a C++17 compiler with OpenMP") from err
+    key = hashlib.sha256(str((compiler, flags)).encode() + macros)
     for source in sources:
         key.update(source.read_bytes())
     cache = NATIVE.parents[1] / ".cache"

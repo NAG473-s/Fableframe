@@ -26,9 +26,8 @@ struct Buffer {
     }
 
     template <bool shadow>
-    void triangle(const Vertex &a, const Vertex &b, const Vertex &c, V ta = {}, V tb = {}, V tc = {}) {
-        V p = view.project(a.position, shadow), q = view.project(b.position, shadow),
-          r = view.project(c.position, shadow);
+    void triangle(const Vertex &a, const Vertex &b, const Vertex &c, V p, V q, V r, V ta = {},
+                  V tb = {}, V tc = {}) {
         int x0 = std::max(0.f, std::ceil(std::min({p.x, q.x, r.x})));
         int x1 = std::min(float(view.w - 1), std::floor(std::max({p.x, q.x, r.x})));
         int y0 = std::max(0.f, std::ceil(std::min({p.y, q.y, r.y})));
@@ -134,10 +133,14 @@ struct Buffer {
                 if (int(vertices[i].material) == Hair)
                     tangents[i] = unit(tangents[i]);
         }
-        vector<Vertex> local(vertices, vertices + nv);
-        for (auto &v : local)
-            v.position = view.toCamera(v.position);
+        // Project a shared vertex once per view. Keep only screen coordinates
+        // and depth, referring to the original arrays for shading attributes.
         constexpr float near = .025f;
+        vector<V> screen(nv);
+        for (int i = 0; i < nv; ++i) {
+            V p = view.toCamera(vertices[i].position);
+            screen[i] = p.z >= near ? view.project(p, shadow) : p;
+        }
         vector<int> additive;
         for (int i = 0; i < nt + int(additive.size()); ++i) {
             if (i == nt) {
@@ -145,7 +148,7 @@ struct Buffer {
                 energyFocus.resize(depth.size());
             }
             Triangle t = indices[i < nt ? i : additive[i - nt]];
-            const Vertex &a = local[t.a], &b = local[t.b], &c = local[t.c];
+            const Vertex &a = vertices[t.a], &b = vertices[t.b], &c = vertices[t.c];
             int mat = int(a.material);
             if (shadow && (mat == Glow || mat == Unlit || mat == Energy))
                 continue;
@@ -153,16 +156,22 @@ struct Buffer {
                 additive.push_back(i);
                 continue;
             }
-            if (std::min({a.position.z, b.position.z, c.position.z}) >= near) {
+            V p = screen[t.a], q = screen[t.b], r = screen[t.c];
+            if (std::min({p.z, q.z, r.z}) >= near) {
                 if (!shadow && mat == Hair)
-                    triangle<shadow>(a, b, c, tangents[t.a], tangents[t.b], tangents[t.c]);
+                    triangle<shadow>(a, b, c, p, q, r, tangents[t.a], tangents[t.b], tangents[t.c]);
                 else
-                    triangle<shadow>(a, b, c);
-            } else if (std::max({a.position.z, b.position.z, c.position.z}) >= near) {
+                    triangle<shadow>(a, b, c, p, q, r);
+            } else if (std::max({p.z, q.z, r.z}) >= near) {
+                // A straddling face must be clipped in camera space first.
+                Vertex clip[3] = {a, b, c};
+                for (auto &v : clip)
+                    v.position = view.toCamera(v.position);
                 Vertex poly[4];
                 int n = 0;
-                const Vertex *prev = &c;
-                for (auto v : {&a, &b, &c}) {
+                const Vertex *prev = &clip[2];
+                for (auto &vertex : clip) {
+                    const Vertex *v = &vertex;
                     if ((v->position.z >= near) != (prev->position.z >= near))
                         poly[n++] = cut(*prev, *v, near);
                     if (v->position.z >= near)
@@ -173,7 +182,10 @@ struct Buffer {
                 if (!shadow && mat == Hair)
                     tangent = unit(tangents[t.a] + tangents[t.b] + tangents[t.c]);
                 for (int j = 2; j < n; ++j)
-                    triangle<shadow>(poly[0], poly[j - 1], poly[j], tangent, tangent, tangent);
+                    triangle<shadow>(poly[0], poly[j - 1], poly[j],
+                                     view.project(poly[0].position, shadow),
+                                     view.project(poly[j - 1].position, shadow),
+                                     view.project(poly[j].position, shadow), tangent, tangent, tangent);
             }
         }
     }

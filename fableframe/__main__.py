@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--shutter", type=float, help="Shutter angle from 0 to 360 degrees")
     parser.add_argument("--indirect", type=int, help="Indirect rays per lighting probe, 0 to 128")
     parser.add_argument("--draft", action="store_true", help="Fewer light and lens samples")
+    parser.add_argument("--jobs", type=int, default=1, help="Render movie frames in parallel processes")
     parser.add_argument("--cache", type=Path, default=Path("renders/plates"))
     parser.add_argument("--clean-plate", action="store_true", help="Skip screen overlays")
     parser.add_argument("--master", type=Path, help="Also write a lossless MOV when producing MP4")
@@ -35,6 +36,10 @@ def main():
     parser.add_argument("--time", type=float, help="Render a single frame at this second")
     args = parser.parse_args()
     suffix = args.output.suffix.lower()
+    if args.jobs < 1:
+        parser.error("Use a positive number of jobs")
+    if args.time is not None and args.jobs != 1:
+        parser.error("--jobs is for movies only")
     if args.time is not None and suffix != ".png":
         parser.error("Choose .png for --time")
     if args.time is None and suffix not in (".mp4", ".mov"):
@@ -57,7 +62,7 @@ def main():
             soundtrack = None if args.silent else getattr(spec, "AUDIO", None)
             if soundtrack and not Path(soundtrack).is_file():
                 raise FileNotFoundError(f"Missing audio source {soundtrack}")
-            production.prepare()
+            production.prepare(jobs=args.jobs)
             production.video(args.output, soundtrack, master=args.master, qp=args.qp)
     except (ValueError, FileNotFoundError, RuntimeError) as err:
         parser.error(str(err))
