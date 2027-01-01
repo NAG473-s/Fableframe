@@ -65,7 +65,7 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 | `--silent` | Omit the audio track. |
 | `--cache DIR` | Choose the cache root. |
 
-For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Parallel compositing requires an importable function whose output depends only on the current frame and time. Use one job for effects that rely on earlier frames. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison.
+For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Parallel compositing requires an importable function whose output depends only on the current frame and time. Use one job for effects that rely on earlier frames. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison. The [capacity probe](benchmarks/README.md#estimate-the-cost-of-a-new-render) estimates time and optional compute cost from full-resolution samples across all nine shots on the current machine.
 
 ## Movie export
 

@@ -12,6 +12,43 @@ FABLEFRAME_PORTABLE=1 uv run --frozen python -m benchmarks.test663 --threads 4 -
 
 The four samples use story times 3.35, 6.37, 17.29 and 21.88 seconds, a 1080 × 1920 image, full lens and shadow quality, 12 indirect rays per probe and the same subpixel offset of (0.15, −0.3). The script hashes all four raw float32 buffers independently in memory, then hashes those four digests in story order. Check that the fingerprints agree before comparing speed.
 
+## Estimate the cost of a new render
+
+Run the [capacity probe](capacity.py) on the target machine with the CPU and memory
+available for the actual render. The following example uses a hypothetical rate
+of USD 2.00 per hour for the entire machine and adds five minutes for other work.
+Omit `--hourly-usd` for a time estimate alone. The program does not contact a
+provider, launch an instance or upload the film.
+
+```sh
+uv run --frozen python -m benchmarks.capacity --jobs 4 --probes 24 --extra-minutes 5 --hourly-usd 2
+```
+
+The probe splits the full 8,298-sample shutter timeline into equal intervals.
+It evaluates the middle pose in each interval at 1080 × 1920, using that pose's
+camera, subpixel offset and indirect light settings. Both 18 and 24 probes visit
+all nine shots including the teaser. The default count is six per worker with
+a minimum of 18. Each worker uses one CPU thread. Start with a worker count
+that fits in memory. Compare the fingerprint with the same probe count on the
+other machine to check that the inputs and results agree.
+
+The forecast uses total elapsed time from the first start to the last finish.
+It counts overlapping workers once. Multiplying this time by 8,298 and dividing
+by the probe count gives the estimate for a cold render with no cached frames.
+One short run can be sensitive to CPU throttling, competing work and the last
+worker to finish. Repeat on an idle machine before budgeting. Allow time for
+setup, sample integration, writing plates, graphics, encoding and transfer.
+Storage, data charges, billing increments and taxes are outside this calculation.
+
+On the four-CPU Linux host described below, one 24-probe run took 57.75 seconds.
+This projects to 332.8 minutes for all 8,298 samples, before the time allowance.
+This is a local extrapolation. Run the same command on a candidate instance to
+measure how the available memory bandwidth and CPU scheduling affect it.
+
+```text
+341294c1514fc430873e757be4af694864486627ea54bf733e800ac709f0ee13
+```
+
 ## Test 663 measurements
 
 Linux on an Intel Xeon Platinum 8573C, a four-CPU quota, Python 3.11.18, GCC 14.2.0 and OpenBLAS limited to one thread. All versions used the same benchmark script. Each trial started a fresh set of workers. The three revisions ran in alternating order with the full-film queue paused.
