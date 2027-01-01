@@ -208,3 +208,17 @@ A follow-up used the same 24 RGB frames with High Profile QP 16, AAC LC and a lo
 Overlapping the encoders reduced median export time by 32.5% for this pair of outputs. Both files matched the sequential versions byte for byte in every trial. The native PNG encoder works on the current RGB buffer while the other thread processes H.264 and AAC. Both writers finish each frame before the next arrives. This avoids an extra queue of full-sized images. A single-format export uses the original path. The gain applies to encoding alone and depends on how much CPU time is also needed by compositing.
 
 The CLI supports the High Profile MP4 and the lossless MOV outputs. The other configurations were experimental timing probes. File sizes and timings for the lossy codecs depend on shot content and encoder settings.
+
+### Full 25.5-second export
+
+A second comparison used all 612 frames in order, read into memory from the finished RGB master before timing. Each writer received the same 1,224,000 stereo PCM sample pairs. The 3D queue was idle. Three runs varied the writer order. Elapsed times include buffered writes to temporary files. File sizes use decimal MB.
+
+| Container | Video and audio | Three runs in seconds | Median | MB |
+| --- | --- | --- | ---: | ---: |
+| MP4 | OpenH264 High QP 16, AAC LC | 35.40, 23.91, 32.75 | 32.75 s | 73.12 |
+| MP4 | OpenH264 Constrained Baseline QP 16, AAC LC | 21.54, 28.63, 27.33 | 27.33 s | 80.90 |
+| 3GP | OpenH264 Constrained Baseline QP 16, AAC LC | 20.40, 20.56, 22.53 | 20.56 s | 80.90 |
+| AVI | Uncompressed BGR24, PCM16 | 7.81, 6.65, 8.18 | 7.81 s | 3,812.06 |
+| WebM | libvpx VP9 realtime, speed 5, quantizer 6, Opus | 46.44, 56.26, 48.76 | 48.76 s | 76.64 |
+
+The Baseline files matched byte for byte after the 32-byte file type box. An earlier pass with overlapping local work gave medians of 26.38 s for MP4 and 26.46 s for 3GP. Timing varied enough that the numbers do not establish a speed advantage for either container. The High Profile file matched the [published MP4](../films/Test-663.mp4) exactly. Decoding the AVI recovered the exact pixels and PCM audio. Luma PSNR over the complete sequence was 43.53 dB for the H.264 encodes and 43.77 dB for VP9, calculated from decoded RGB with Rec. 709 coefficients. These measurements cover the export stage only.
