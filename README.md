@@ -50,7 +50,7 @@ uv run --frozen python -m fableframe examples.test663 renders/Test-663.mov --job
 uv run --frozen python -m unittest discover -s tests -v
 ```
 
-The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same command after an interruption to reuse completed frames. Changing the camera or model sources, sampling or resolution starts a new cache. Title and audio changes can reuse the same 3D frames. The encoder writes to a temporary file before replacing the requested output.
+The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same command after an interruption to reuse completed frames. Changes to shared geometry, the renderer, frame size or sampling settings invalidate the affected plates. Test 663 tracks camera performances by shot. Editing [Brin's final reaction](examples/test663/reaction.py) reuses the first 514 frames and renders only the last 98. Title and audio changes can reuse the entire 3D pass. The encoder writes to a temporary file before replacing the requested output.
 
 ### Render controls
 
@@ -106,7 +106,8 @@ Render it with `uv run --frozen python -m fableframe orbit renders/orbit.mp4`.
 - Use `surface`, `tube`, `rings`, `ball` and `hoop` to build meshes. Use `tubes` for a batch of identically subdivided sweeps with individual paths, thicknesses and colors. Hex colors are sRGB. Numeric lighting and color arrays use linear RGB.
 - Use `track`, `ease` and `blink` from `fableframe.animation` for time-dependent poses. Each frame should be independently reproducible.
 - Define `exposure(t)` to return a per-shot `Exposure(samples, shutter, indirect)`. List cut times in increasing order in `CUTS`. Both use output seconds. The integrator clamps shutter samples at each camera cut before applying the edit's time map.
-- Optional module hooks include `scene_time(t)` to map the edit to shot time, `composite(image, t)` to draw overlays and `AUDIO` to supply a local audio file. List geometry dependencies in `SOURCES` as paths relative to the scene module when a project spans multiple files.
+- Optional module hooks include `scene_time(t)` to map the edit to shot time, `composite(image, t)` to draw overlays and `AUDIO` to supply a local audio file. List shared geometry dependencies in `SOURCES` as paths relative to the scene module.
+- For independent shots, declare `SHOT_SOURCES` as one list of additional files per shot, including the first. Use an empty list for a shot with no extra inputs. A file can appear in several lists. For instance, `CUTS = (2.5,)` and `SHOT_SOURCES = (("wide.py",), ("close.py",))` put the frame at 2.5 seconds in the close-up. The [shot plan](examples/test663/scene.py) shows a longer edit. Include every dependency that can change the underlying 3D image. The cache reads declared files and does not infer dependencies from Python imports.
 - The example separates [face animation](examples/test663/brin.py), [character geometry](examples/test663/cast.py), [environment](examples/test663/garden.py), [cards](examples/test663/cards.py) and [titles](examples/test663/titles.py).
 
 ## Character animation

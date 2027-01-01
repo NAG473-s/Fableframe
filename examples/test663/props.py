@@ -27,6 +27,10 @@ SHIELD_FACE = (0, -0.168, 0)
 SWORD_TIP = (0, 0, 0.863)
 
 
+def point(matrix, local):
+    return matrix[:3, 3] + matrix[:3, :3] @ local
+
+
 def button(at, size, color=GOLD):
     return ball(at, size, color, M.METAL, n=14)
 

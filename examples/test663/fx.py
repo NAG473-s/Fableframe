@@ -12,8 +12,8 @@ from fableframe.animation import ease
 from fableframe.effects import camera_axes, flight, halos, streaks, trail
 from fableframe.geometry import normalize, rgb, transform, xyz
 
-from .duel import BLOCK, COUNTER, duel, point
-from .props import MAUL_FACE, maul
+from .duel import BLOCK, COUNTER, duel
+from .props import MAUL_FACE, maul, point
 
 MINT = rgb("54ffc4")
 GOLD = rgb("ffb039")

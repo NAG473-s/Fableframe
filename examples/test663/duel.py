@@ -12,7 +12,7 @@ from fableframe.geometry import transform
 
 from .actors import Action, Actor, animate, rotation
 from .cast import character
-from .props import MAUL_FACE, SHIELD_FACE, SWORD_TIP
+from .props import MAUL_FACE, SHIELD_FACE, SWORD_TIP, point
 
 BRIN_AT = (-1.17, -0.367, 0)
 KING_AT = (1.54, 0.397, 0)
@@ -25,10 +25,6 @@ DODGE = 206
 BLOCK_POSE = (0.23, -0.546, 1.165, -45, 0, -12)
 PARRY_POSE = (-0.15, -0.703, 0.978, 48, -12, 4)
 EDGE = (0, 0, 0.826)
-
-
-def point(matrix, local):
-    return matrix[:3, 3] + matrix[:3, :3] @ local
 
 
 def contact_pose(grip, offset, maul_angles):

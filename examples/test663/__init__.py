@@ -13,6 +13,7 @@ SIZE = story.SIZE
 CUTS = tuple(INTRO + cut for cut in story.CUTS)
 FPS = story.FPS
 SOURCES = story.SOURCES
+SHOT_SOURCES = story.SHOT_SOURCES
 AUDIO = Path(__file__).with_name("soundtrack.wav")
 scene = story.scene
 
@@ -42,6 +43,7 @@ __all__ = [
     "CUTS",
     "DURATION",
     "FPS",
+    "SHOT_SOURCES",
     "SIZE",
     "SOURCES",
     "composite",

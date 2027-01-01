@@ -4,6 +4,7 @@
 import math
 import os
 import tempfile
+from bisect import bisect_right
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import closing
@@ -76,6 +77,32 @@ class Take:
     def render_time(self, t):
         return getattr(self.scene, "scene_time", lambda x: x)(t)
 
+    def shot_keys(self):
+        """Hash optional per-shot dependencies once per production, in edit order."""
+        sources = getattr(self.scene, "SHOT_SOURCES", None)
+        if sources is None:
+            return ()
+        if not isinstance(sources, (list, tuple)) or len(sources) != len(self.cuts) + 1:
+            raise ValueError("Provide one SHOT_SOURCES entry per shot, including the first")
+        root = Path(self.scene.__file__).parent
+        files = {}
+        keys = []
+        for paths in sources:
+            if not isinstance(paths, (tuple, list)):
+                raise ValueError("Each SHOT_SOURCES entry must be a list or tuple of paths")
+            key = sha256()
+            for name in paths:
+                if not isinstance(name, (str, Path)):
+                    raise ValueError("SHOT_SOURCES must contain file paths")
+                path = Path(name)
+                if path not in files:
+                    files[path] = sha256((root / path).read_bytes()).digest()
+                key.update(os.fsencode(path))
+                key.update(b"\0")
+                key.update(files[path])
+            keys.append(key.hexdigest()[:16])
+        return tuple(keys)
+
     def cache_key(self):
         key = sha256(
             repr(
@@ -120,6 +147,7 @@ class Production:
     def __init__(self, take, cache, composite=None):
         self.take = take
         self.composite = composite
+        self.shots = take.shot_keys()
         self.cache = Path(cache) / take.cache_key()
         self.cache.mkdir(exist_ok=True, parents=True)
 
@@ -130,6 +158,9 @@ class Production:
         stamp = f"{self.take.render_time(t):012.6f}"
         if profile.samples > 1 and profile.shutter > 0:
             stamp += f"_{t:012.6f}"
+        if self.shots:
+            # The shutter never sees the previous shot at a cut.
+            stamp += "_" + self.shots[bisect_right(self.take.cuts, t)]
         return self.cache / f"{stamp}_{profile.samples}_{profile.shutter:g}_{profile.indirect}.png"
 
     def plate(self, t):
@@ -165,7 +196,7 @@ class Production:
             max_workers=jobs,
             mp_context=get_context("spawn"),
             initializer=start_worker,
-            initargs=(self.take.scene.__name__, options, self.cache, threads, composite),
+            initargs=(self.take.scene.__name__, options, self.cache, self.shots, threads, composite),
         )
 
     def _render_pending(self, pending, jobs):
@@ -264,12 +295,12 @@ def worker_threads(jobs):
 _worker = None
 
 
-def start_worker(module, options, cache, threads, composite):
+def start_worker(module, options, cache, shots, threads, composite):
     global _worker
     os.environ["OMP_NUM_THREADS"] = str(threads)
     os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
     _worker = Production(Take(import_module(module), **options), cache.parent, composite)
-    if _worker.cache != cache:
+    if _worker.cache != cache or _worker.shots != shots:
         raise RuntimeError("Scene or renderer changed while starting frame workers")
 
 
