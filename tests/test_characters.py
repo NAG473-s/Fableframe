@@ -54,3 +54,48 @@ class Rigs(unittest.TestCase):
         for digit in ("thumb", "index", "middle", "ring", "little"):
             tip = digit + "Tip.L"
             self.assertGreater(np.linalg.norm(open_hand.point(tip) - closed.point(tip)), 0.075)
+
+
+class Fight(unittest.TestCase):
+    def test_motion_curves(self):
+        from fableframe.animation import curve
+
+        keys = [(0, 0.0), (1, 2.0), (2, 3.0), (2.5, 0.0)]
+        self.assertEqual(curve(-0.5, *keys), 0.0)
+        self.assertEqual(curve(2, *keys), 3.0)
+        self.assertEqual(curve(4, *keys), 0.0)
+        self.assertGreater(curve(1.001, *keys) - curve(0.999, *keys), 0.002)
+        self.assertLess(curve(1.98, *keys), 3.0)
+        self.assertLess(curve(2.02, *keys), 3.0)
+        with self.assertRaises(ValueError):
+            curve(0, (0, 0), (0, 1))
+
+    def test_impacts_are_contacts(self):
+        from examples.test663.duel import BLOCK, COUNTER, EDGE, duel
+
+        for f in np.linspace(BLOCK, BLOCK + 3, 7):
+            pose = duel(f)
+            np.testing.assert_allclose(pose.hammer(), pose.shield(), atol=2e-6)
+        pose = duel(COUNTER)
+        np.testing.assert_allclose(pose.hammer(), pose.sword(EDGE), atol=2e-6)
+
+    def test_dodge_and_clearance(self):
+        from examples.test663.duel import DODGE, A, duel, point
+
+        # The head drops far enough to clear even the lower hammer face.
+        for f in range(DODGE - 1, DODGE + 2):
+            pose = duel(f)
+            head = point(A, pose.brin.pose.point("head"))
+            self.assertGreater(pose.hammer()[2] - head[2], 0.36)
+
+    def test_ground_and_foot_plants(self):
+        from examples.test663.duel import duel
+
+        for f in range(136, 228):
+            pose = duel(f)
+            self.assertGreater(pose.sword()[2], 0)
+            for actor in (pose.brin, pose.mallow):
+                for sign, step in zip("RL", actor.action.feet, strict=True):
+                    self.assertAlmostEqual(
+                        actor.pose.point("ankle." + sign)[2], actor.body.ankle + step[2], places=5
+                    )

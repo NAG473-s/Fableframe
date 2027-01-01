@@ -238,8 +238,7 @@ def animate(action, t, king=False):
         forearm = pose.matrix("elbow." + sign)[:3, :3]
         wrist = pose.matrix("wrist." + sign)[:3, :3]
         x = forearm.T @ wrist[:, 0]
-        roll = np.rad2deg(np.arctan2(x[1], x[0]))
-        roll = (roll + 90) % 180 - 90
+        roll = 67 * x[1]
         pose.turn("foreTwist." + sign, (0, 0, 0.49 * roll))
         pose.turn("upperTwist." + sign, (0, 0, 0.18 * roll))
     return Actor(pose, body, action, weapon, shield)

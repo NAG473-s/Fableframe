@@ -266,9 +266,11 @@ def deal(layer, t, teaser=False):
     tap = ease(t, CLICK - 0.11, CLICK) - ease(t, CLICK, CLICK + 0.092)
     lift = (24 * hover - 18 * tap) * (1 - reveal)
     zoom = 1 if teaser else 0
-    width = 490 + 35 * zoom
+    compact = 0 if teaser else 1 - ease(t, 9.16, 9.78)
+    width = 490 + 35 * zoom - 139 * compact
     y = 1035 + 570 * (1 - arrive) + sin(t * 3) * 4 - 10 * zoom
-    center = 288 + width * 0.054
+    y += 84 * compact
+    center = 288 + width * 0.054 + 17 * compact
     left = (
         center - 57 * reveal + 21 * fly,
         y - lift - 54 * reveal + 83 * fly,
@@ -303,4 +305,6 @@ def deal(layer, t, teaser=False):
         )
         if teaser:
             px, py = track(t, (9.45, (233, 1222)), (10.18, (149, 1171)), (10.49, (195, 1175)))
-        pointer(layer, px, py, (t - CLICK) * 3, 1.12 - 0.33 * tap)
+        px = 405 + (px - 405) * (1 - 0.29 * compact)
+        py += 39 * compact
+        pointer(layer, px, py, (t - CLICK) * 3, 1.12 - 0.33 * tap - 0.26 * compact)
