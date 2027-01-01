@@ -6,7 +6,7 @@ import unittest
 import numpy as np
 
 from fableframe import Material
-from fableframe.geometry import normalize
+from fableframe.geometry import merge, normalize, tube, tubes
 from fableframe.groom import fibers, frames, lock
 
 
@@ -26,6 +26,29 @@ class Hair(unittest.TestCase):
             frames(np.zeros((1, 2, 3)))
         with self.assertRaises(ValueError):
             fibers(curves, -1, "9c3412")
+
+    def test_batched_sweeps_preserve_patch_boundaries(self):
+        # Include curves parallel to the default up vector, distinct colors,
+        # different tapers and a seam between two unrelated paths.
+        rng = np.random.default_rng(42)
+        paths = rng.normal(size=(17, 3, 3))
+        paths[0] = [(1, 0, 0), (1, 0, 0.4), (1, 0, 1)]
+        colors = rng.random((len(paths), 3))
+        radii = rng.uniform(0.001, 0.01, (len(paths), 3))
+        for steps in (None, 6, 14):
+            settings = {"mat": Material.HAIR, "n": 4, "steps": steps}
+            expected = merge(
+                tube(p, r, c, **settings) for p, r, c in zip(paths, radii, colors, strict=True)
+            )
+            mesh = tubes(paths, radii, colors, **settings)
+            np.testing.assert_array_equal(mesh.faces, expected.faces)
+            np.testing.assert_array_equal(mesh.vertices, expected.vertices)
+        with self.assertRaises(ValueError):
+            tubes(paths[0], radii, colors)
+        with self.assertRaises(ValueError):
+            tubes(paths, radii, colors, n=2)
+        with self.assertRaises(ValueError):
+            tubes(paths, radii, colors, steps=1)
 
     def test_seed(self):
         path = [(0, 0, 0), (0.1, 0, 0.4), (0.3, 0.4, 0.7)]

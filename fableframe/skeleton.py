@@ -199,7 +199,7 @@ class Pose:
 
 
 class Skin:
-    """Cached sparse per-joint weights for vertices authored in the bind pose."""
+    """Cached per-joint weights stored as dense runs or sparse vertex indices."""
 
     def __init__(self, skeleton, mesh, weights):
         self.skeleton = skeleton
@@ -214,7 +214,13 @@ class Skin:
             if not np.isfinite(w).all() or np.any(w < 0):
                 raise ValueError("Weights must be finite and nonnegative")
             active = np.flatnonzero(w)
-            self.influences.append((joint, active, w[active, None]))
+            if len(active) and 2 * len(active) >= active[-1] - active[0] + 1:
+                # A continuous span keeps frequently influenced vertices in order
+                # and avoids gathering and scattering a separate array every pose.
+                span = slice(active[0], active[-1] + 1)
+                self.influences.append((joint, span, w[span, None].copy()))
+            else:
+                self.influences.append((joint, active, w[active, None]))
             totals += w
         if np.any(totals <= 0):
             raise ValueError("Every vertex needs at least one influence")

@@ -302,18 +302,21 @@ class RayScene {
 #endif
 
     int split(int first, int last, int depth) {
-        Bounds box, centers;
-        for (int i = first; i < last; ++i) {
-            auto &t = triangles[i];
-            box.extend(t.a);
-            box.extend(t.a + t.b);
-            box.extend(t.a + t.c);
-            centers.extend(t.center());
-        }
         int index = int(nodes.size());
-        nodes.push_back({box, first, last - first, 0, 0});
-        if (last - first <= 6)
+        nodes.push_back({{}, first, last - first, 0, 0});
+        if (last - first <= 6) {
+            auto &box = nodes[index].bounds;
+            for (int i = first; i < last; i++) {
+                auto &t = triangles[i];
+                box.extend(t.a);
+                box.extend(t.a + t.b);
+                box.extend(t.a + t.c);
+            }
             return index;
+        }
+        Bounds centers;
+        for (int i = first; i < last; i++)
+            centers.extend(triangles[i].center());
         V span = centers.hi - centers.lo;
         int axis = span.x >= std::max(span.y, span.z) ? 0 : (span.y >= span.z ? 1 : 2);
         float pivot = component(centers.lo + span * .5f, axis);
@@ -324,8 +327,14 @@ class RayScene {
         // Cap recursion on clustered centroids but keep the six-triangle leaf limit.
         if (cut == first || cut == last || depth >= 42)
             cut = first + (last - first) / 2;
-        split(first, cut, depth + 1);
+        int left = split(first, cut, depth + 1);
         int right = split(cut, last, depth + 1);
+        // Each triangle contributes its vertices exactly once. Internal
+        // boxes are unions of the two disjoint ranges beneath them.
+        auto &box = nodes[index].bounds;
+        box = nodes[left].bounds;
+        box.extend(nodes[right].bounds.lo);
+        box.extend(nodes[right].bounds.hi);
         nodes[index].length = 0;
         nodes[index].axis = axis;
         nodes[index].right = right;

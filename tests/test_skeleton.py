@@ -86,3 +86,26 @@ class SkeletonTests(unittest.TestCase):
             self.body.skin(mesh, {"pelvis": w})
         with self.assertRaises(ValueError):
             skin.deform(human_skeleton().pose())
+
+    def test_dense_and_sparse_influences_keep_zero_weight_gaps(self):
+        mesh = ball((0.2, 0.3, 0.7), 0.15, "9183ca", n=24)
+        vertices = mesh.vertices.copy()
+        mesh_count = len(vertices)
+        dense = np.zeros(mesh_count, np.float32)
+        dense[3:-3] = 0.25
+        dense[5::5] = 0
+        sparse = np.zeros_like(dense)
+        sparse[::19] = 0.6
+        weights = {"root": 1.0, "pelvis": dense, "neck": sparse}
+        skin = self.body.skin(mesh, weights)
+        pose = self.body.pose().turn("pelvis", (2, 13, -17)).turn("neck", (23, -12, 4))
+        result = skin.deform(pose)
+        expected = np.zeros((mesh_count, 3))
+        for name, strength in weights.items():
+            m = pose.deform_matrix(name)
+            points = vertices[:, :3] @ m[:3, :3].T + m[:3, 3]
+            expected += points * np.asarray(strength).reshape(-1, 1)
+        expected /= (1 + dense + sparse)[:, None]
+        np.testing.assert_allclose(result.vertices[:, :3], expected, atol=1e-6)
+        np.testing.assert_array_equal(mesh.vertices, vertices)
+        np.testing.assert_array_equal(result.vertices[:, 6:], vertices[:, 6:])

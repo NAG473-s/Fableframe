@@ -98,21 +98,27 @@ def surface(points, color, mat=0, uv=None, normals=None, closed=False):
     """Create a mesh from an ordered rows x columns grid of 3D points."""
     p = np.asarray(points, dtype=np.float32)
     nr, nc, _ = p.shape
+    return Mesh(_vertices(p, color, mat, uv, normals, closed), topology(nr, nc))
+
+
+def _vertices(p, color, mat, uv, normals, closed):
+    # Leading dimensions are independent patches. Never smooth across a seam.
+    nr, nc, _ = p.shape[-3:]
     if normals is None:
-        dy, dx = np.gradient(p, axis=(0, 1))
+        dy, dx = np.gradient(p, axis=(-3, -2))
         if closed:
-            dx[:, 0] = dx[:, -1] = p[:, 1] - p[:, -2]
+            dx[..., 0, :] = dx[..., -1, :] = p[..., 1, :] - p[..., -2, :]
         normals = normalize(np.cross(dx, dy))
-    v = np.empty((nr, nc, 12), np.float32)
-    v[:, :, :3], v[:, :, 3:6] = p, normals
-    v[:, :, 6:9] = rgb(color) if isinstance(color, str) else color
+    v = np.empty((*p.shape[:-1], 12), np.float32)
+    v[..., :3], v[..., 3:6] = p, normals
+    v[..., 6:9] = rgb(color) if isinstance(color, str) else color
     if uv is None:
-        v[:, :, 9] = np.linspace(0, 1, nc)
-        v[:, :, 10] = np.linspace(0, 1, nr)[:, None]
+        v[..., 9] = np.linspace(0, 1, nc)
+        v[..., 10] = np.linspace(0, 1, nr)[:, None]
     else:
-        v[:, :, 9:11] = uv
-    v[:, :, 11] = mat
-    return Mesh(v.reshape(-1, 12), topology(nr, nc))
+        v[..., 9:11] = uv
+    v[..., 11] = mat
+    return v.reshape(-1, 12)
 
 
 def xyz(x, y, z):
@@ -180,6 +186,45 @@ def tube(path, radius, color, mat=0, n=12, steps=None, up=(0, 0, 1), flat=1):
     angle = np.linspace(0, np.pi * 2, n + 1)[None, :, None]
     offset = np.cos(angle) * a[:, None, :] + np.sin(angle) * b[:, None, :] * flat
     return surface(p[:, None, :] + r[:, None, None] * offset, color, mat, closed=True)
+
+
+def tubes(paths, radii, colors, mat=0, n=12, steps=None, up=(0, 0, 1), flat=1):
+    """Sweep identically subdivided paths together in input order.
+
+    Paths have shape (curve, point, 3). Supply radii per control point or
+    per path and point, and one shared color or a linear RGB row per curve.
+    """
+    if n < 3 or (steps is not None and steps < 2):
+        raise ValueError("A sweep needs at least three sides and two stations")
+    p = np.asarray(paths, float)
+    if p.ndim != 3 or not len(p) or p.shape[1] < 2 or p.shape[2] != 3:
+        raise ValueError("Expected a sequence of 3D paths")
+    r = np.broadcast_to(np.asarray(radii), p.shape[:2])
+    if steps:
+        p = spline(p.swapaxes(0, 1), steps).swapaxes(0, 1)
+        r = np.maximum(0.00001, spline(r.T, steps)).T
+    t = normalize(np.gradient(p, axis=1))
+    count, rows, _ = p.shape
+    a = np.empty_like(p)
+    u = np.broadcast_to(np.asarray(up, float), (count, 3)).copy()
+    singular = abs((t[:, 0] * u).sum(-1)) > 0.97
+    u[singular] = np.eye(3)[np.argmin(np.abs(t[singular, 0]), axis=-1)]
+    last = np.cross(t[:, 0], u)
+    for i in range(rows):
+        axis = t[:, i]
+        last = last - axis * (last * axis).sum(-1, keepdims=True)
+        last /= np.maximum(1e-12, np.linalg.norm(last, axis=-1, keepdims=True))
+        a[:, i] = last
+    b = np.cross(t, a)
+    angle = np.linspace(0, np.pi * 2, n + 1)[:, None]
+    offset = np.cos(angle) * a[:, :, None, :] + np.sin(angle) * b[:, :, None, :] * flat
+    points = (p[:, :, None, :] + r[:, :, None, None] * offset).astype(np.float32)
+    color = rgb(colors) if isinstance(colors, str) else np.asarray(colors)
+    tint = np.broadcast_to(color, (count, 3))[:, None, None, :]
+    vertices = _vertices(points, tint, mat, None, None, True)
+    offsets = np.arange(count, dtype=np.int32)[:, None, None] * rows * (n + 1)
+    faces = topology(rows, n + 1) + offsets
+    return Mesh(vertices, faces.reshape(-1, 3))
 
 
 def hoop(center, radii, width, color, mat=0, rot=(0, 0, 0), n=48, sides=10):

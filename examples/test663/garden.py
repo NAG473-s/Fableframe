@@ -127,19 +127,12 @@ def arena(seed):
     return merge(parts)
 
 
-def flag(at, length, color, t, phase):
+@lru_cache(maxsize=8)
+def flag_weave(length, color):
+    """The emblem and trim are fixed in the flag's local UV space."""
     x = np.linspace(-1, 1, 57)
     u = np.linspace(0, 1, 91)[:, None]
-    gust = t * 1.98 + phase - u * 7.378 + x * 0.519
-    y = (
-        0.063 * np.cos(7 * x + u * 1.17)
-        + 0.031 * np.sin(14 * x + u * 6)
-        + 0.14 * u * (1 + np.sin(gust))
-    )
-    side = 0.17 * np.sin(0.696 * gust + u * 3.1)
-    z = -length * u + 0.479 * u**11 * abs(x) + 0.063 * np.sin(gust * 0.84) * u**2
-    points = xyz(0.474 * x + side * u**1.91, y, z)
-    c = np.broadcast_to(rgb(color), points.shape).copy()
+    c = np.broadcast_to(rgb(color), (len(u), len(x), 3)).copy()
     stitch = (abs(x) > 0.859) & (abs(x) < 0.964)
     t0 = u - 0.108 * u**11 * abs(x)
     c *= 1 - (0.134 + 0.069 * np.sin(22 * u + 9 * x) * np.cos(8 * x))[..., None]
@@ -151,19 +144,41 @@ def flag(at, length, color, t, phase):
     star = 0.42 + 0.245 * np.cos(theta * 4) ** 5
     c[(r < star) & (r > star - 0.074)] = rgb("e4b46c")
     c[(r < 0.142) | ((r > 0.201) & (r < 0.234))] = rgb("ffeaaa")
+    return x, u, c
+
+
+@lru_cache(maxsize=1)
+def finials():
+    parts = []
+    parts.append(tube([(-0.705, 0, 0), (0.705, 0, 0)], 0.034, "efad43", M.METAL, n=9))
+    for k in (-1, 1):
+        parts.append(ball((0.685 * k, 0, 0), 0.067, "e9b668", M.METAL, n=12))
+    return merge(parts)
+
+
+def flag(at, length, color, t, phase):
+    x, u, c = flag_weave(length, color)
+    gust = t * 1.98 + phase - u * 7.378 + x * 0.519
+    y = (
+        0.063 * np.cos(7 * x + u * 1.17)
+        + 0.031 * np.sin(14 * x + u * 6)
+        + 0.14 * u * (1 + np.sin(gust))
+    )
+    side = 0.17 * np.sin(0.696 * gust + u * 3.1)
+    z = -length * u + 0.479 * u**11 * abs(x) + 0.063 * np.sin(gust * 0.84) * u**2
+    points = xyz(0.474 * x + side * u**1.91, y, z)
     parts = [surface(points, c, M.FABRIC)]
     for k in (-1, 1):
         a, b = points[-1, 0 if k < 0 else -1], points[-1, 28]
         parts.append(
             tube([a, (a + b) * 0.5 + [0, -0.05, -0.16], b], 0.01, "dfa749", M.FABRIC, n=5, steps=17)
         )
-    parts.append(tube([(-0.705, 0, 0), (0.705, 0, 0)], 0.034, "efad43", M.METAL, n=9))
-    for k in (-1, 1):
-        parts.append(ball((0.685 * k, 0, 0), 0.067, "e9b668", M.METAL, n=12))
+    parts.append(finials())
     return merge(parts).place(at)
 
 
-def torch(x, y, h, t):
+@lru_cache(maxsize=8)
+def torch_base(h):
     body = rings(
         [
             (0, 0.209, 0.209),
@@ -185,6 +200,11 @@ def torch(x, y, h, t):
         hoop((0, 0, h + 0.269), 0.235, 0.024, "ffc466", M.METAL, n=24, sides=7),
         hoop((0, 0, h + 0.089), 0.19, 0.027, "cd8548", M.METAL, n=22, sides=6),
     ]
+    return merge(parts)
+
+
+def torch(x, y, h, t):
+    parts = [torch_base(h)]
     for j in range(3):
         v = np.linspace(0, 1, 22)[:, None]
         u = np.linspace(-pi, pi, 15)

@@ -2,12 +2,13 @@
 """Facial controls and inset surfaces in head space. A unit is one head radius."""
 
 from dataclasses import dataclass
+from functools import lru_cache
 from math import atan2, degrees
 
 import numpy as np
 
 from fableframe.geometry import Material as M
-from fableframe.geometry import rgb, surface, tube, xyz
+from fableframe.geometry import rgb, surface, tube, tubes, xyz
 
 
 def bump(x, z, cx, cz, width, height):
@@ -212,6 +213,7 @@ def orbital(side, rig, rim, sculpt):
         )
     if not monster:
         rng = np.random.default_rng(900 + side)
+        lashes = []
         for i in range(27, 76, 2):
             q = lash[i]
             length = (0.012 + 0.024 * (i / 76) ** 3) * rng.uniform(0.83, 1.31)
@@ -219,7 +221,8 @@ def orbital(side, rig, rim, sculpt):
                 [side * (k[i] + 0.22) * length, -0.69 * length, (0.79 - 1.23 * upper) * length]
             )
             mid = q * 0.5 + tip * 0.5 + [0, -0.013, -0.009]
-            parts.append(tube([q, mid, tip], [0.0038, 0.0027, 0.0002], "37161d", n=4, steps=6))
+            lashes.append([q, mid, tip])
+        parts.append(tubes(lashes, [0.0038, 0.0027, 0.0002], "37161d", n=4, steps=6))
     return parts
 
 
@@ -343,6 +346,20 @@ def mouth(rig, rim, sculpt):
     return parts
 
 
+@lru_cache(maxsize=2)
+def brow_directions(side):
+    """Fixed root, tip and slope for the forty hairs on one eyebrow."""
+    rng = np.random.default_rng(42 + side)
+    roots = np.arange(2, 42)
+    tips, signs, slopes = [], [], []
+    for i in roots:
+        sign = rng.choice([-1, 1])
+        signs.append(sign)
+        tips.append(min(i + int(rng.integers(3, 8)), 44))
+        slopes.append(sign * rng.uniform(0.85, 1.31))
+    return roots, np.asarray(tips), np.asarray(signs), np.asarray(slopes)
+
+
 def brow(side, rig, sculpt):
     """Independent root, arch and tail drives with a soft tapered silhouette."""
     king = rig.king
@@ -369,19 +386,13 @@ def brow(side, rig, sculpt):
     # Hair V follows the arch from root to the temple.
     uv = np.stack(np.broadcast_arrays(v * 0.39 + 0.5, (u + 1) * 0.5), axis=-1)
     parts = [surface(xyz(x, -dd, zz), colors, M.HAIR, uv=uv)]
-    rng = np.random.default_rng(42 + side)
-    for i in range(2, 42):
-        sign = rng.choice([-1, 1])
-        j = min(i + int(rng.integers(3, 8)), 44)
-        h = sign * rng.uniform(0.85, 1.31)
-        yy = z[j] + h * profile[j]
-        mid = (i + j) // 2
-        path = [
-            [x[i], -d[i], z[i] + profile[i] * 0.32 * sign],
-            [x[mid], -d[mid] - 0.016, z[mid] + profile[mid] * h * 0.727],
-            [x[j], -sculpt(x[j], yy) - 0.006, yy],
-        ]
-        parts.append(
-            tube(path, [0.0045, 0.0031, 0.00013], dark if i % 2 else light, M.HAIR, steps=6, n=4)
-        )
+    i, j, sign, h = brow_directions(side)
+    yy = z[j] + h * profile[j]
+    mid = (i + j) // 2
+    roots = xyz(x[i], -d[i], z[i] + profile[i] * 0.32 * sign)
+    arches = xyz(x[mid], -d[mid] - 0.016, z[mid] + profile[mid] * h * 0.727)
+    tips = xyz(x[j], -sculpt(x[j], yy) - 0.006, yy)
+    paths = np.stack([roots, arches, tips], axis=1)
+    tint = np.where((i % 2)[:, None], dark, light)
+    parts.append(tubes(paths, [0.0045, 0.0031, 0.00013], tint, M.HAIR, steps=6, n=4))
     return parts
