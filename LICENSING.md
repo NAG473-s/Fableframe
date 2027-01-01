@@ -6,7 +6,7 @@ Copyright 2027 Sebastian Rode (Fennrivo Studios)
 
 The Fableframe software is licensed under the [Apache License, Version 2.0](LICENSE).
 This includes the Python and C++ source in `fableframe/`, tests in `tests/`,
-documentation, project configuration and example code outside the reserved
+performance tools in `benchmarks/`, documentation, project configuration and example code outside the reserved
 directories below. The package metadata describes this software.
 
 You may use the engine in commercial and non-commercial projects under the terms

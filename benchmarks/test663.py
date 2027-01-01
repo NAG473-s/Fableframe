@@ -81,7 +81,7 @@ def main():
     from fableframe.renderer import _load
 
     _load()
-    print(f"{args.jobs} workers with {args.threads // args.jobs} OpenMP threads each", flush=True)
+    print(f"Workers  {args.jobs}    OpenMP threads per worker  {args.threads // args.jobs}", flush=True)
     benchmark(args.jobs, args.rounds)
 
 
