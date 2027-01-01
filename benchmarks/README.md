@@ -126,6 +126,40 @@ caches rendered 12 draft frames of the armature study at 128 × 192. Reversing
 the archive order at assembly gave the same MP4 and MOV bytes as a standalone
 render.
 
+### Finishing Test 663 across two hosts
+
+The final 1080 × 1920 render started on a four-CPU Linux host. With 279 of
+612 frames still missing, a second Linux host with 32 vCPUs took work from the
+opposite end of the queue. Both hosts used the same renderer binary, Python
+3.11.18, NumPy 1.26.4 and one OpenMP thread per worker. The second host ran 32
+workers. This production run transferred individual PNGs as they finished.
+The ZIP workflow above was tested separately.
+
+| Work on the second host | Count |
+| --- | ---: |
+| Assigned frames | 259 |
+| Additional frames rendered for comparison | 4 |
+| Shutter samples across those 263 frames | 2,988 |
+| Additional single-sample probes | 4 |
+| Elapsed time including worker startup and uploads | 581.3 s |
+
+The production kept 360 frames from the first host and 252 from the second.
+The first host also finished seven of the assigned frames before the two
+queues met. Locally rendered frames took precedence. This timing covers
+one batch of the 3D pass. It excludes machine provisioning, final graphics
+and movie encoding.
+
+A separate transfer test split the finished 3D cache into four archives
+of 153 plates each. Reading them in reverse order into an empty cache
+reproduced every one of the 612 original PNG files byte for byte.
+
+The four-probe float32 fingerprints differed across the hosts. Across all
+11 overlapping full exposures, 8,941 of 22,809,600 pixels differed in at least
+one 8-bit RGB channel. At 79 pixels the largest channel difference exceeded
+four levels. Per-frame RGB PSNR ranged from 70.26 to 87.28 dB. Inspect matching
+frames before mixing results. A matching source revision alone does not
+guarantee identical pixels on different machines.
+
 ### What changed
 
 - Each worker evaluates one frame at a time. Shared vertices are projected once per view.

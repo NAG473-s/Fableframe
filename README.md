@@ -15,7 +15,9 @@ and [finished films](films/LICENSE) are separately reserved. See the
 
 All 662 tests passed. A knight has one hit point left and two overlapping cards. Which one heals the knight?
 
-The vertical short has a 1.5-second cold open and a 24-second story. The master is 1080 × 1920 at 24 fps with 48 kHz stereo audio. Each of the 612 frames integrates 10 to 32 poses across the open shutter. The knight blocks a hammer blow, counters and ducks while the cards are on screen. The scene keeps moving during the final test report.
+The 25.5-second short opens on the **Heal** button for 1.5 seconds before the full 24-second story. The knight blocks a hammer blow, counters and ducks while the cards are on screen. The scene keeps moving during the final test report.
+
+Fableframe renders 612 frames at 1080 × 1920 and 24 fps. Each frame integrates 10 to 32 poses across the open shutter. The MP4 and lossless master use those frames and the same 48 kHz stereo mix.
 
 The code creates the characters, props, set and card reliefs procedurally. The cards use a rendered enamel flask, the king's portrait and an inlaid shield. The Block card covers the other card's target until the click. Screen graphics are composited after the 3D pass. The original instrumental score, two English voice performances and sound effects were generated with OpenAI Sound, then trimmed, timed and mixed into the included 48 kHz stereo WAV.
 
@@ -39,9 +41,9 @@ uv run --frozen python -m fableframe examples.pose_study renders/pose.png --time
 uv run --frozen python -m fableframe examples.test663 renders/teaser.png --time 0
 uv run --frozen python -m fableframe examples.test663 renders/brin.png --time 4.5 --clean-plate
 
-# Check pacing at low resolution, then export two formats in one pass.
+# Check pacing at low resolution, then export both formats at the film settings.
 uv run --frozen python -m fableframe examples.test663 renders/draft.mp4 --size 360x640 --fps 12 --draft --jobs 4
-uv run --frozen python -m fableframe examples.test663 renders/Test-663.mp4 --master renders/Test-663.mov --jobs 4
+uv run --frozen python -m fableframe examples.test663 renders/Test-663.mp4 --master renders/Test-663.mov --jobs 4 --qp 16
 
 # Export the lossless version alone, without any external codecs.
 uv run --frozen python -m fableframe examples.test663 renders/Test-663.mov --jobs 4
@@ -93,8 +95,8 @@ adding new plates to the cache. Use archives from trusted workers. A checksum
 can detect a damaged transfer but cannot authenticate the sender. A conflicting
 local plate is left in place. Use a fresh `--cache` directory to isolate a
 different render. The final pass applies graphics in edit order and adds the
-soundtrack once. For consistent floating-point results, compare a sample on
-the target machines before combining renders from different CPU architectures.
+soundtrack once. Compare several complete exposures before combining renders.
+Even two x86-64 hosts can produce [small differences in individual pixels](benchmarks/README.md#finishing-test-663-across-two-hosts).
 
 ## Movie export
 
