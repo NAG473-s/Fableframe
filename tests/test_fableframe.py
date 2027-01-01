@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Integration checks for the CPU renderer, time mapping and export."""
 
-import json
-import shutil
-import subprocess
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -88,21 +86,11 @@ class Animation(unittest.TestCase):
 
         self.assertTrue(np.isfinite(knight(0, armored=True).vertices).all())
 
-    @unittest.skipUnless(shutil.which("ffprobe"), "Needs FFprobe")
     def test_soundtrack_length(self):
-        duration = subprocess.check_output(
-            [
-                "ffprobe",
-                "-v",
-                "error",
-                "-show_entries",
-                "format=duration",
-                "-of",
-                "csv=p=0",
-                str(film.AUDIO),
-            ]
-        )
-        self.assertAlmostEqual(float(duration), film.DURATION, places=3)
+        with wave.open(str(film.AUDIO), "rb") as sound:
+            self.assertEqual(sound.getframerate(), 48000)
+            self.assertEqual(sound.getnchannels(), 2)
+            self.assertEqual(sound.getnframes(), round(film.DURATION * sound.getframerate()))
 
     def test_enemy_is_covered_until_click(self):
         # Substitute a flat color at the suffix position and check actual visibility.
@@ -121,7 +109,6 @@ class Animation(unittest.TestCase):
 
 
 class Export(unittest.TestCase):
-    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "Needs FFmpeg")
     def test_reuse_and_encode(self):
         calls = []
 
@@ -135,18 +122,10 @@ class Export(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             take = Take(fixture, (64, 96), 12, draft=True)
             production = Production(take, tmp)
-            out = Path(tmp) / "clip.mp4"
+            out = Path(tmp) / "clip.mov"
             production.video(out)
             self.assertEqual(calls, [0])
-            data = json.loads(
-                subprocess.check_output(
-                    ["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(out)]
-                )
-            )
-            stream = data["streams"][0]
-            self.assertEqual(stream["codec_name"], "h264")
-            self.assertEqual(int(stream["nb_frames"]), 3)
-            self.assertEqual((stream["width"], stream["height"]), (64, 96))
+            self.assertIn(b"png ", out.read_bytes()[:8192])
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ DURATION = INTRO + story.DURATION
 SIZE = (810, 1440)
 FPS = story.FPS
 SOURCES = story.SOURCES
-AUDIO = Path(__file__).with_name("soundtrack.flac")
+AUDIO = Path(__file__).with_name("soundtrack.wav")
 scene = story.scene
 
 

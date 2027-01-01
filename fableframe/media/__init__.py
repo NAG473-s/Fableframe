@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Single-pass lossless MOV and compact MP4 delivery, including stereo sound."""
+
+import os
+import tempfile
+import wave
+from contextlib import ExitStack
+from pathlib import Path
+
+import numpy as np
+
+from .encoders import PRIMING, Compact, pack_rgb
+from .isobmff import FRAME_BYTES, RATE, Movie
+
+
+def soundtrack(path, count):
+    """Load uncompressed 16-bit mono or stereo WAV. Match the movie sample count."""
+    with wave.open(str(path), "rb") as wav:
+        channels = wav.getnchannels()
+        if wav.getsampwidth() != 2 or channels not in (1, 2) or wav.getcomptype() != "NONE":
+            raise ValueError("Soundtracks require 16-bit mono or stereo PCM WAV")
+        rate = wav.getframerate()
+        if not 8000 <= rate <= 192000:
+            raise ValueError("Unsupported WAV sample rate")
+        frames = min(wav.getnframes(), (count * rate + RATE - 1) // RATE + 1)
+        data = wav.readframes(frames)
+        if len(data) != frames * channels * 2:
+            raise ValueError("Truncated WAV data")
+    samples = np.frombuffer(data, "<i2").reshape(-1, channels)
+    if rate != RATE and frames:
+        end = min(count, round(frames * RATE / rate))
+        times = np.arange(end) * rate / RATE
+        ramp = np.arange(frames)
+        samples = np.stack([np.interp(times, ramp, x) for x in samples.T], axis=1).round().astype("<i2")
+    if channels == 1:
+        samples = np.repeat(samples, 2, axis=1)
+    return samples[:count].tobytes().ljust(count * FRAME_BYTES, b"\x00")
+
+
+def export(take, frames, path, audio=None, *, master=None, qp=18):
+    """Stream both outputs from the same pixels. Publish only completed tracks."""
+    path = Path(path)
+    files = [path]
+    if path.suffix.lower() not in (".mp4", ".mov"):
+        raise ValueError("Expected an MP4 or MOV destination")
+    if master is not None:
+        if path.suffix.lower() != ".mp4" or Path(master).suffix.lower() != ".mov":
+            raise ValueError("A companion master needs an MP4 destination and a MOV path")
+        files.append(Path(master))
+    if len({file.resolve() for file in files}) != len(files):
+        raise ValueError("Each movie needs its own destination")
+    if audio and Path(audio).resolve() in {file.resolve() for file in files}:
+        raise ValueError("The soundtrack cannot be an output path")
+    w, h = take.size
+    compact = path.suffix.lower() == ".mp4"
+    if max(w, h) > 65535 or (compact and (min(w, h) < 16 or max(w, h) > 8192)):
+        raise ValueError("Frame dimensions outside codec limits")
+    if not 1 <= qp <= 51:
+        raise ValueError("AVC quantizer must be between 1 and 51")
+
+    def sample(index):
+        return round(index * RATE / take.fps)
+
+    sound = soundtrack(audio, sample(take.count)) if audio else None
+    with ExitStack() as stack:
+        codec = None
+        if compact:
+            codec = Compact(take.size, take.fps, sound is not None, qp)
+            stack.callback(codec.close)
+        movies = []
+        for file in files:
+            lossless = file.suffix.lower() == ".mov"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            folder = stack.enter_context(tempfile.TemporaryDirectory(dir=file.parent))
+            tmp = Path(folder) / "movie"
+            output = stack.enter_context(tmp.open("wb"))
+            movie = Movie(
+                output,
+                take.size,
+                take.fps,
+                take.count,
+                master=lossless,
+                has_audio=sound is not None,
+                priming=0 if lossless else PRIMING,
+            )
+            movies.append((movie, tmp, file))
+        cursor = 0
+        for i, frame in enumerate(frames):
+            if frame.size != take.size or frame.mode != "RGB":
+                raise ValueError("Composite must return RGB at the original resolution")
+            rgb = frame.tobytes()
+            end = sample(i + 1)
+            for movie, _, _ in movies:
+                if movie.master:
+                    packet = pack_rgb(rgb, take.size)
+                    samples = (
+                        None if sound is None else sound[sample(i) * FRAME_BYTES : end * FRAME_BYTES]
+                    )
+                    movie.append(packet, sound=samples)
+                else:
+                    packet, key = codec.picture(rgb)
+                    units = []
+                    if sound is not None:
+                        while cursor < end + PRIMING:
+                            unit = sound[cursor * FRAME_BYTES : (cursor + 1024) * FRAME_BYTES]
+                            units.append(codec.access_unit(unit.ljust(4096, b"\x00")))
+                            cursor += 1024
+                    movie.append(packet, key, units)
+            if i % 48 == 0 or i + 1 == take.count:
+                print(f"Encoded {i + 1}/{take.count}", flush=True)
+        for movie, _, _ in movies:
+            if not movie.master:
+                movie.avcc = codec.config()
+            movie.finish()
+            movie.file.close()
+        for _, tmp, file in movies:
+            os.replace(tmp, file)

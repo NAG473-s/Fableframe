@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Read back sample tables and independently decode lossless frames."""
+
+import struct
+import tempfile
+import unittest
+import wave
+from io import BytesIO
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+from PIL import Image
+
+from fableframe.media import export, soundtrack
+from fableframe.media.encoders import nal_units, pack_rgb
+from fableframe.media.isobmff import Track
+from fableframe.production import Take
+
+
+def atoms(blob, kind):
+    result = []
+    cursor = 0
+    while cursor < len(blob):
+        length, tag = struct.unpack_from(">I4s", blob, cursor)
+        header = 8
+        if length == 1:
+            length = struct.unpack_from(">Q", blob, cursor + 8)[0]
+            header = 16
+        if length < header or cursor + length > len(blob):
+            raise ValueError(f"Bad atom size for {tag!r}")
+        if tag == kind:
+            result.append(blob[cursor + header : cursor + length])
+        cursor += length
+    return result
+
+
+def locate(blob, *path):
+    for tag in path:
+        (blob,) = atoms(blob, tag)
+    return blob
+
+
+def table(track):
+    return locate(track, b"mdia", b"minf", b"stbl")
+
+
+def entries(blob, fmt="I"):
+    n = struct.unpack_from(">I", blob, 4)[0]
+    return struct.unpack(">" + fmt * n, blob[8:])
+
+
+def frames(count, size):
+    rng = np.random.default_rng(42)
+    for _ in range(count):
+        yield Image.fromarray(rng.integers(0, 256, (size[1], size[0], 3), dtype=np.uint8))
+
+
+def make_wave(path, n=12000):
+    x = np.arange(n * 2, dtype="<i2").tobytes()
+    with wave.open(str(path), "wb") as w:
+        w.setparams((2, 2, 48000, n, "NONE", "NONE"))
+        w.writeframes(x)
+    return x
+
+
+class Master(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.src = self.root / "test.wav"
+        self.pcm = make_wave(self.src)
+        self.take = Take(SimpleNamespace(DURATION=0.25), (96, 64), 12)
+        self.pictures = list(frames(3, self.take.size))
+
+    def test_png_filters_and_blocks(self):
+        # Include flat images, long runs, a gradient and uncompressible data
+        # crossing multiple independent compression slices.
+        data = [
+            np.full((1, 1, 3), 255, np.uint8),
+            np.zeros((768, 128, 3), np.uint8),
+            np.arange(600 * 700 * 3, dtype=np.uint8).reshape((600, 700, 3)),
+            np.array(next(frames(1, (471, 312)))),
+        ]
+        for picture in data:
+            h, w, _ = picture.shape
+            compressed = pack_rgb(picture.tobytes(), (w, h))
+            with Image.open(BytesIO(compressed)) as independent:
+                independent.verify()
+            with Image.open(BytesIO(compressed)) as decoded:
+                self.assertEqual(decoded.tobytes(), picture.tobytes())
+
+    def test_master_round_trip(self):
+        location = self.root / "show.mov"
+        with patch("fableframe.media.Compact", side_effect=AssertionError):
+            export(self.take, self.pictures, location, self.src)
+        data = location.read_bytes()
+        self.assertLess(data.index(b"moov"), data.index(b"mdat"))
+        video, audio = atoms(locate(data, b"moov"), b"trak")
+        v, a = table(video), table(audio)
+        self.assertIn(b"png ", locate(v, b"stsd"))
+        self.assertIn(b"sowt", locate(a, b"stsd"))
+        self.assertEqual(entries(locate(v, b"stts"), "II"), (3, 1000))
+        self.assertEqual(entries(locate(a, b"stts"), "II"), (12000, 1))
+        offsets = entries(locate(v, b"stco"))
+        sizes = entries(locate(v, b"stsz")[4:])
+        for off, size, im in zip(offsets, sizes, self.pictures, strict=True):
+            with Image.open(BytesIO(data[off : off + size])) as decoded:
+                self.assertEqual(decoded.tobytes(), im.tobytes())
+        pcm = b"".join(data[p : p + 16000] for p in entries(locate(a, b"stco")))
+        self.assertEqual(pcm, self.pcm)
+
+    def test_transactional_output(self):
+        dst = self.root / "show.mov"
+        dst.write_bytes(b"old")
+        with self.assertRaises(ValueError):
+            export(self.take, self.pictures[:1], dst)
+        self.assertEqual(dst.read_bytes(), b"old")
+        with self.assertRaises(ValueError):
+            export(self.take, self.pictures, dst, master=dst)
+        with self.assertRaises(ValueError):
+            export(self.take, [Image.new("RGBA", self.take.size)], dst)
+        self.assertEqual(dst.read_bytes(), b"old")
+
+    def test_compact_and_master_share_a_pass(self):
+        mp4, mov = self.root / "compact.mp4", self.root / "master.mov"
+        export(self.take, iter(self.pictures), mp4, self.src, master=mov)
+        data = mp4.read_bytes()
+        self.assertIn(b"avc1", locate(data, b"ftyp"))
+        video, audio = atoms(locate(data, b"moov"), b"trak")
+        v, a = table(video), table(audio)
+        self.assertIn(b"avcC", locate(v, b"stsd"))
+        self.assertIn(b"mp4a", locate(a, b"stsd"))
+        self.assertEqual(entries(locate(v, b"stts"), "II"), (3, 1000))
+        units, tick = entries(locate(a, b"stts"), "II")
+        self.assertEqual((units, tick), (14, 1024))
+        edit = locate(audio, b"edts", b"elst")
+        self.assertEqual(struct.unpack_from(">QQ", edit, 8), (12000, 1600))
+        for i, (p, n) in enumerate(
+            zip(entries(locate(v, b"stco")), entries(locate(v, b"stsz")[4:]), strict=True)
+        ):
+            types = {kind for kind, _ in nal_units(data[p : p + n])}
+            self.assertIn(1 if i else 5, types)
+        self.assertEqual(len(atoms(locate(mov.read_bytes(), b"moov"), b"trak")), 2)
+
+    def test_audio_padding_and_trimming(self):
+        self.assertEqual(soundtrack(self.src, 12003), self.pcm + bytes(12))
+        self.assertEqual(soundtrack(self.src, 37), self.pcm[:148])
+        with wave.open(str(self.src), "wb") as w:
+            w.setparams((1, 2, 24000, 3, "NONE", "NONE"))
+            w.writeframes(struct.pack("<hhh", 0, 16, 32))
+        expected = np.repeat(np.array([0, 8, 16, 24, 32, 32, 0], "<i2"), 2)
+        self.assertEqual(soundtrack(self.src, 7), expected.tobytes())
+
+    def test_large_offsets_and_invalid_packets(self):
+        track = Track(24, 1, offsets=[2**33], chunks=[1], sizes=[32], count=1)
+        self.assertEqual(entries(locate(track.index(b""), b"stbl", b"co64"), "Q"), (2**33,))
+        for data in (b"\x00", bytes(4), b"\x00\x00\x00\x05\x61"):
+            with self.assertRaises(ValueError):
+                list(nal_units(data))

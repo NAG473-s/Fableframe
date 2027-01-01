@@ -1,6 +1,6 @@
 # Fableframe
 
-Fableframe is a scriptable 3D animation studio. An author writes a scene in Python, poses its characters and specifies camera moves in seconds. A custom C++17 CPU rasterizer renders the geometry. FFmpeg encodes the resulting frames and audio. No Blender installation, display or GPU is required.
+Fableframe is a scriptable 3D animation studio. An author writes a scene in Python, poses its characters and specifies camera moves in seconds. A custom C++17 CPU rasterizer renders the geometry. Fableframe writes its own lossless MOV masters and compact MP4 movies. It runs without Blender, FFmpeg, a display or a GPU.
 
 ## License
 
@@ -15,13 +15,15 @@ and [finished films](films/LICENSE) are separately reserved. See the
 
 All 662 tests passed. A knight has one hit point left and two overlapping cards. Which one heals the knight?
 
-The vertical short has a 1.5-second cold open and a 24-second story. The master is 810 × 1440 at 24 fps with 48 kHz stereo audio. The code creates the characters, props, set and card art procedurally. The cursor and captions are composited after the 3D pass. The original instrumental score, two English voice performances and sound effects were generated with OpenAI Sound, then trimmed, timed and mixed into the included FLAC.
+The vertical short has a 1.5-second cold open and a 24-second story. The master is 810 × 1440 at 24 fps with 48 kHz stereo audio. The code creates the characters, props, set and card art procedurally. The cursor and captions are composited after the 3D pass. The original instrumental score, two English voice performances and sound effects were generated with OpenAI Sound, then trimmed, timed and mixed into the included 48 kHz stereo WAV.
 
 ## Render on Linux
 
-The tested setup uses Python 3.11, GCC with OpenMP, FFmpeg with libx264 and AAC, and the Open Sans and DejaVu Sans Mono system fonts. The first call compiles a shared library into `.cache/`. Only run scene modules you trust, as the renderer imports them as Python code.
+The tested setup uses Python 3.11 and GCC with OpenMP. The film captions use the Open Sans and DejaVu Sans Mono system fonts. Compact MP4 delivery additionally uses the system development packages for OpenH264 and VisualOn AAC. The first call compiles a shared library into `.cache/`. Only run scene modules you trust, as the renderer imports them as Python code.
 
 ```sh
+# Debian 13 packages for MP4. Skip this step for a lossless MOV master.
+sudo apt install libopenh264-dev libvo-aacenc-dev
 uv sync --frozen --python 3.11
 export OPENBLAS_NUM_THREADS=1
 export OMP_NUM_THREADS=4
@@ -33,9 +35,12 @@ uv run --frozen python -m fableframe examples.pose_study renders/pose.png --time
 uv run --frozen python -m fableframe examples.test663 renders/teaser.png --time 0
 uv run --frozen python -m fableframe examples.test663 renders/brin.png --time 4.5 --clean-plate
 
-# Check pacing at low resolution, then produce the master.
+# Check pacing at low resolution, then export two formats in one pass.
 uv run --frozen python -m fableframe examples.test663 renders/draft.mp4 --size 360x640 --fps 12 --draft
-uv run --frozen python -m fableframe examples.test663 renders/Test-663.mp4
+uv run --frozen python -m fableframe examples.test663 renders/Test-663.mp4 --master renders/Test-663.mov
+
+# Export the lossless version alone, without any external codecs.
+uv run --frozen python -m fableframe examples.test663 renders/Test-663.mov
 
 # Run the renderer, character, timing and export tests.
 uv run --frozen python -m unittest discover -s tests -v
@@ -44,6 +49,14 @@ uv run --frozen python -m unittest discover -s tests -v
 The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same command after an interruption to reuse completed frames. Changing the camera or model sources, sampling or resolution starts a new cache. Title and audio changes can reuse the same 3D frames. The encoder writes to a temporary file before replacing the requested output.
 
 Use `--ss 2` for four subpixel samples per output pixel. Larger frames and more samples increase memory use and render time. `--silent` omits audio and `--cache` selects a different cache root.
+
+## Movie export
+
+The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.
+
+The [compact encoder](fableframe/media/compact.cpp) converts RGB to limited-range Rec. 709 YUV 4:2:0 and calls OpenH264 for AVC High Profile and VisualOn for AAC LC. Use `--qp 18` for the default quality. Lower settings increase quality and file size. The codec libraries are separate dependencies with their own licensing terms. For headers in a custom installation, set `FABLEFRAME_CODEC_PREFIX` to its prefix and make both libraries available to the system linker.
+
+Both formats use Fableframe's [movie writer](fableframe/media/isobmff.py). It interleaves audio and video, builds seek tables and accounts for AAC encoder delay. Use a 16-bit mono or stereo PCM WAV as `AUDIO`. The exporter converts it to 48 kHz stereo, adding silence or trimming to the frame count as needed. Supply a 48 kHz stereo file at the target duration for sample-exact master audio. Omit `AUDIO` or pass `--silent` for a video-only file.
 
 ## Author another shot
 

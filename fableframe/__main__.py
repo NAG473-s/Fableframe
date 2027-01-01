@@ -19,19 +19,27 @@ def resolution(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("module", help="Import path of a trusted scene module")
-    parser.add_argument("output", type=Path, help="Destination .mp4, or .png for --time")
+    parser.add_argument("output", type=Path, help="Destination .mp4 or .mov, or .png for --time")
     parser.add_argument("--size", type=resolution, help="Override pixel dimensions")
     parser.add_argument("--fps", type=int, help="Override frames per second")
     parser.add_argument("--ss", type=int, default=1, choices=[1, 2, 3, 4], help="Samples per axis")
     parser.add_argument("--draft", action="store_true", help="Fewer light and lens samples")
     parser.add_argument("--cache", type=Path, default=Path("renders/plates"))
     parser.add_argument("--clean-plate", action="store_true", help="Skip screen overlays")
+    parser.add_argument("--master", type=Path, help="Also write a lossless MOV when producing MP4")
+    parser.add_argument("--qp", type=int, default=18, help="H.264 quantizer, 1 to 51. Lower is finer.")
     parser.add_argument("--silent", action="store_true", help="Skip soundtrack")
     parser.add_argument("--time", type=float, help="Render a single frame at this second")
     args = parser.parse_args()
-    suffix = ".mp4" if args.time is None else ".png"
-    if args.output.suffix.lower() != suffix:
-        parser.error(f"Expected {suffix} output")
+    suffix = args.output.suffix.lower()
+    if args.time is not None and suffix != ".png":
+        parser.error("Choose .png for --time")
+    if args.time is None and suffix not in (".mp4", ".mov"):
+        parser.error("Choose .mp4 or .mov for a movie")
+    if args.master and (suffix != ".mp4" or args.master.suffix.lower() != ".mov"):
+        parser.error("--master needs an MP4 destination and a MOV path")
+    if not 1 <= args.qp <= 51:
+        parser.error("Use a quantizer between 1 and 51")
     spec = importlib.import_module(args.module)
     size = args.size or spec.SIZE
     fps = args.fps if args.fps is not None else spec.FPS
@@ -47,8 +55,8 @@ def main():
             if soundtrack and not Path(soundtrack).is_file():
                 raise FileNotFoundError(f"Missing audio source {soundtrack}")
             production.prepare()
-            production.video(args.output, soundtrack)
-    except (ValueError, FileNotFoundError) as err:
+            production.video(args.output, soundtrack, master=args.master, qp=args.qp)
+    except (ValueError, FileNotFoundError, RuntimeError) as err:
         parser.error(str(err))
     print(args.output.resolve())
 

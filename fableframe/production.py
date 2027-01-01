@@ -3,7 +3,6 @@
 
 import math
 import os
-import subprocess
 import tempfile
 from dataclasses import dataclass
 from hashlib import sha256
@@ -11,6 +10,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from .media import export
 from .renderer import render
 
 ROOT = Path(__file__).parent
@@ -92,60 +92,9 @@ class Production:
             if i % 12 == 0 or i == self.take.count - 1:
                 print(f"Prepared {i + 1}/{self.take.count}", flush=True)
 
-    def video(self, path, audio=None):
-        path = Path(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        w, h = self.take.size
-        movie = [
-            "ffmpeg",
-            "-v",
-            "error",
-            "-nostdin",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-s",
-            f"{w}x{h}",
-            "-r",
-            str(self.take.fps),
-            "-i",
-            "pipe:0",
-        ]
-        if audio:
-            movie.extend(
-                ["-i", str(audio), "-af", "apad", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"]
-            )
-        movie.extend(
-            [
-                "-t",
-                str(self.take.count / self.take.fps),
-                "-c:v",
-                "libx264",
-                "-preset",
-                "fast",
-                "-crf",
-                "15",
-                "-pix_fmt",
-                "yuv420p",
-                "-movflags",
-                "+faststart",
-            ]
-        )
-        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
-            out = Path(tmp) / "movie.mp4"
-            with subprocess.Popen([*movie, str(out)], stdin=subprocess.PIPE) as encoder:
-                for i in range(self.take.count):
-                    image = self.frame(self.take.at(i))
-                    if image.size != self.take.size or image.mode != "RGB":
-                        raise ValueError("Composite must return RGB at the original resolution")
-                    encoder.stdin.write(image.tobytes())
-                    if i % 48 == 0:
-                        print(f"Encoded {i + 1}/{self.take.count}", flush=True)
-                encoder.stdin.close()
-                if encoder.wait():
-                    raise RuntimeError("FFmpeg could not finish the movie")
-            os.replace(out, path)
+    def video(self, path, audio=None, *, master=None, qp=18):
+        frames = (self.frame(self.take.at(i)) for i in range(self.take.count))
+        export(self.take, frames, path, audio, master=master, qp=qp)
 
 
 def atomic_png(path, image):
