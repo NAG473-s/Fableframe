@@ -121,7 +121,7 @@ struct Lighting {
             float u = f.u * 55 + .177f * std::sin(f.v * 11.7f + f.u * 16);
             float coarse = noise(u * .379f, f.v * 2.7f);
             float fine = noise(u * 2.53f, f.v * 4.57f);
-            float groove = .37f + .585f * fine + .685f * coarse;
+            float groove = .50f + .546f * fine + .525f * coarse;
             float variation = coarse - .48f;
             c = c * (groove * (.71f + .33f * smooth(.0f, .65f, f.v)));
             V panel = hairSpec(n, tangent, h, c, variation);
@@ -129,7 +129,10 @@ struct Lighting {
             spec = (s.keyColor * panel * (key * .68f) + s.sunColor * back * (sun * 1.29f)) * groove *
                    (.2f + .8f * ao);
             spec += s.sunColor * mix(c, white, .14f) * (sun * rim * sat(dot(n, s.sun) + .66f) * 1.99f);
-            light = light * (.48f + .55f * ao);
+            spec += s.sunColor * mix(c, white, .066f) *
+                    (sun * .65f * sat(ns + .69f) * std::pow(1 - nv, 1.42f));
+            spec += mix(V{.044f, .054f, .114f}, c, .28f) * (ao * rim * .45f);
+            light = light * (.56f + .49f * ao);
         } else {
             if (stone || leather) {
                 float u = f.u * 15, v = f.v * 12;

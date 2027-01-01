@@ -24,7 +24,8 @@ struct Buffer {
                 a.u + (b.u - a.u) * t,          a.v + (b.v - a.v) * t,      a.material};
     }
 
-    template <bool shadow> void triangle(const Vertex &a, const Vertex &b, const Vertex &c) {
+    template <bool shadow>
+    void triangle(const Vertex &a, const Vertex &b, const Vertex &c, V ta = {}, V tb = {}, V tc = {}) {
         V p = view.project(a.position, shadow), q = view.project(b.position, shadow),
           r = view.project(c.position, shadow);
         int x0 = std::max(0.f, std::ceil(std::min({p.x, q.x, r.x})));
@@ -34,14 +35,6 @@ struct Buffer {
         if (x0 > x1 || y0 > y1)
             return;
         V e = q - p, f = r - p;
-        V tangent;
-        // The anisotropic lobe follows increasing V on the actual curved lock.
-        if (!shadow && int(a.material) == Hair) {
-            V t = (c.position - a.position) * (b.u - a.u) - (b.position - a.position) * (c.u - a.u);
-            if ((b.u - a.u) * (c.v - a.v) < (b.v - a.v) * (c.u - a.u))
-                t = -t;
-            tangent = unit(view.right * t.x + view.down * t.y + view.forward * t.z);
-        }
         float area = e.x * f.y - e.y * f.x;
         if (std::abs(area) < 1e-8f)
             return;
@@ -103,7 +96,7 @@ struct Buffer {
                     wc *= z;
                     surface[i] = {a.normal * wa + b.normal * wb + c.normal * wc,
                                   a.color * wa + b.color * wb + c.color * wc,
-                                  tangent,
+                                  ta * wa + tb * wb + tc * wc,
                                   a.u * wa + b.u * wb + c.u * wc,
                                   a.v * wa + b.v * wb + c.v * wc,
                                   int(a.material)};
@@ -113,6 +106,28 @@ struct Buffer {
     }
 
     template <bool shadow> void draw(const Vertex *vertices, int nv, const Triangle *indices, int nt) {
+        // Smooth the direction of anisotropic highlights along the guide.
+        // Estimate the tangent in world space before clipping and projection.
+        vector<V> tangents;
+        if constexpr (!shadow) {
+            tangents.resize(nv);
+            for (int i = 0; i < nt; ++i) {
+                Triangle t = indices[i];
+                auto &a = vertices[t.a], &b = vertices[t.b], &c = vertices[t.c];
+                if (int(a.material) != Hair)
+                    continue;
+                V d = (c.position - a.position) * (b.u - a.u) - (b.position - a.position) * (c.u - a.u);
+                if ((b.u - a.u) * (c.v - a.v) < (b.v - a.v) * (c.u - a.u))
+                    d = -d;
+                d = unit(d);
+                tangents[t.a] += d;
+                tangents[t.b] += d;
+                tangents[t.c] += d;
+            }
+            for (int i = 0; i < nv; ++i)
+                if (int(vertices[i].material) == Hair)
+                    tangents[i] = unit(tangents[i]);
+        }
         vector<Vertex> local(vertices, vertices + nv);
         for (auto &v : local)
             v.position = view.toCamera(v.position);
@@ -131,7 +146,10 @@ struct Buffer {
                 continue;
             }
             if (std::min({a.position.z, b.position.z, c.position.z}) >= near) {
-                triangle<shadow>(a, b, c);
+                if (!shadow && mat == Hair)
+                    triangle<shadow>(a, b, c, tangents[t.a], tangents[t.b], tangents[t.c]);
+                else
+                    triangle<shadow>(a, b, c);
             } else if (std::max({a.position.z, b.position.z, c.position.z}) >= near) {
                 Vertex poly[4];
                 int n = 0;
@@ -143,8 +161,11 @@ struct Buffer {
                         poly[n++] = *v;
                     prev = v;
                 }
+                V tangent;
+                if (!shadow && mat == Hair)
+                    tangent = unit(tangents[t.a] + tangents[t.b] + tangents[t.c]);
                 for (int j = 2; j < n; ++j)
-                    triangle<shadow>(poly[0], poly[j - 1], poly[j]);
+                    triangle<shadow>(poly[0], poly[j - 1], poly[j], tangent, tangent, tangent);
             }
         }
     }

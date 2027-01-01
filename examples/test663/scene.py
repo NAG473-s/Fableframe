@@ -435,7 +435,7 @@ def reward(t):
         # reaches forward for the initial "th" and touches the roof for "d".
         seal=ease(t, 17.933, 18.002) - ease(t, 18.112, 18.174),
         tongue=blink(t, 16.75, 18.353, duration=0.151),
-        squint=(0.31 * wave + 0.061 * swing * wave, 0.297 * wave - 0.074 * follow * wave),
+        squint=(0.179 * wave + 0.054 * swing * wave, 0.163 * wave - 0.061 * follow * wave),
         mood=0.028 + 0.952 * smile - 0.76 * attack,
         curl=curve(
             t,

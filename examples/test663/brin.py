@@ -9,7 +9,6 @@ from fableframe.geometry import Material as M
 from fableframe.geometry import ball, merge, rgb, spline, surface, tube, xyz
 
 from .features import FacePose, brow, bump, mouth, open_features, orbital
-from .hair import hair
 
 # Horizontal skull sections from chin to crown: elevation, half width, depth, offset.
 PROFILE = spline(
@@ -147,13 +146,11 @@ def portrait():
     return merge(parts), left, right, lips
 
 
-def expression(actor, armored=False):
+def expression(actor):
     rig = FacePose(actor)
     skull, left, right, lips = portrait()
     parts = [skull, *mouth(rig, lips, sculpt)]
     for side, rim in [(-1, left), (1, right)]:
         parts += orbital(side, rig, rim, sculpt)
         parts += brow(side, rig, sculpt)
-    if not armored:
-        parts.append(hair().place((0, 0.024, 0.03), scale=(0.912, 1.028, 0.99)))
     return merge(parts)

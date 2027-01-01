@@ -46,6 +46,15 @@ KNIGHT = BRIN.skeleton(
     (
         Joint("scarf", "chest", (-0.095, 0.079, 1.132)),
         Joint("fringe", "head", (0.035, -0.164, 1.611)),
+        Joint("fringeTip", "fringe", (-0.029, -0.241, 1.598)),
+        Joint("crest", "head", (0, -0.077, 1.645)),
+        Joint("crestTip", "crest", (-0.07, -0.087, 1.703)),
+        Joint("temple.R", "head", (-0.161, -0.138, 1.552)),
+        Joint("templeTip.R", "temple.R", (-0.203, -0.121, 1.481)),
+        Joint("temple.L", "head", (0.161, -0.138, 1.552)),
+        Joint("templeTip.L", "temple.L", (0.203, -0.121, 1.481)),
+        Joint("nape", "head", (0, 0.137, 1.429)),
+        Joint("napeTip", "nape", (0, 0.138, 1.343)),
         Joint("scarf.2", "scarf", (-0.247, 0.192, 1.127)),
         Joint("scarf.3", "scarf.2", (-0.444, 0.258, 1.072)),
         Joint("scarf.4", "scarf.3", (-0.635, 0.402, 1.062)),
@@ -58,6 +67,15 @@ KING = MALLOW.skeleton(
         Joint("ear.L", "head", (0.557, -0.13, 2.314)),
         Joint("crown", "head", (0, -0.15642, 2.892)),
         Joint("beard", "jaw", (0, -0.541, 1.819)),
+        Joint("beardTip", "beard", (0, -0.593, 1.589)),
+        Joint("beard.R", "jaw", (-0.372, -0.61, 1.961)),
+        Joint("beardTip.R", "beard.R", (-0.443, -0.57, 1.739)),
+        Joint("beard.L", "jaw", (0.372, -0.61, 1.961)),
+        Joint("beardTip.L", "beard.L", (0.443, -0.57, 1.739)),
+        Joint("whisker.R", "head", (-0.55, -0.478, 2.25)),
+        Joint("whiskerTip.R", "whisker.R", (-0.735, -0.451, 2.137)),
+        Joint("whisker.L", "head", (0.55, -0.478, 2.25)),
+        Joint("whiskerTip.L", "whisker.L", (0.735, -0.451, 2.137)),
         Joint("cape", "chest", (0, 0.446, 1.51)),
         Joint("cape.2", "cape", (0, 0.636, 1.154)),
         Joint("cape.3", "cape.2", (0, 0.701, 0.805)),
@@ -179,6 +197,26 @@ def animate(action, t, king=False):
             turns["cape" + suffix] = (3.4 * sin(t * 3 - 0.72 * i) - a.wind * 2.2, 0, a.wind * 3)
         else:
             turns["scarf" + suffix] = (0, 7.3 * sin(5 * t - i) + a.wind * 3.2, 4 * sin(3 * t - i))
+    # The loose ends follow the base motion with a phase lag. Two links
+    # per tuft keep the hairline and the beard roots seated against the skin.
+    if king:
+        turns["beardTip"] = (5 * cycle + 13 * a.recoil, 2 * a.wind, -0.12 * a.chest[2])
+    else:
+        turns["fringeTip"] = (4.5 * sin(5 * t - 0.59) + 7 * a.recoil, 3.8 * a.wind, -0.131 * a.face[2])
+        turns["crest"] = (3 * cycle + a.recoil * 4, a.wind * 3, 0)
+        turns["crestTip"] = (4.5 * sin(5 * t - 0.79), a.wind * 4, 0.09 * a.face[2])
+        turns["nape"] = (-4 * cycle + a.recoil * 7, 2 * a.wind, 0.11 * a.face[2])
+        turns["napeTip"] = (7 * sin(4 * t - 0.52), 3 * a.wind, 0.15 * a.face[2])
+    for side, sign in SIDES:
+        roll = sin(4.4 * t + side)
+        if king:
+            turns["beard." + sign] = (4 * roll + 7 * a.recoil, -3 * a.wind * side, -0.06 * a.chest[2])
+            turns["beardTip." + sign] = (6 * cycle + 11 * a.recoil, 4 * roll, -0.15 * a.chest[2])
+            turns["whisker." + sign] = (1.6 * roll, side * (3 * a.recoil + 3 * a.mood), 0)
+            turns["whiskerTip." + sign] = (3.8 * roll, side * (5 * a.recoil + 5 * a.mood), 1.2 * cycle)
+        else:
+            turns["temple." + sign] = (4 * roll + 4 * a.recoil, 2 * side * a.wind, 0.07 * a.face[2])
+            turns["templeTip." + sign] = (5 * cycle + 5 * a.recoil, 3 * side * a.wind, 0.11 * a.face[2])
     pose.turn_many(turns)
     pose.orient("head", rotation(a.face))
     if king:

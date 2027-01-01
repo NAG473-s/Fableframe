@@ -46,7 +46,15 @@ class Take:
         key = sha256(repr((self.size, self.ss, self.draft, self.fps)).encode())
         script = Path(self.scene.__file__)
         files = [
-            ROOT / f for f in ("animation.py", "renderer.py", "geometry.py", "biped.py", "skeleton.py")
+            ROOT / f
+            for f in (
+                "animation.py",
+                "renderer.py",
+                "geometry.py",
+                "biped.py",
+                "skeleton.py",
+                "groom.py",
+            )
         ]
         files += sorted((ROOT / "native").glob("*.?pp"))
         files += [script.parent / f for f in getattr(self.scene, "SOURCES", [script.name])]

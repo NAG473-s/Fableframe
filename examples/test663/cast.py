@@ -22,6 +22,7 @@ from fableframe.geometry import (
 from .actors import KING, Action, animate
 from .brin import expression
 from .faces import face
+from .hair import beard, crop
 from .props import GOLD, brooch, button, maul, shield, sword
 from .wardrobe import gradient, outfit
 
@@ -203,60 +204,6 @@ def regalia():
     return horns, ears, merge(parts)
 
 
-@lru_cache
-def mane():
-    """Swept sideburns and a pointed beard framing the animated mouth."""
-    parts = []
-    rng = np.random.default_rng(16)
-    for k in (-1, 1):
-        for j in range(6):
-            t = j / 5
-            path = np.array(
-                [
-                    (0.755, -0.455, 0.24 - 0.54 * t),
-                    (0.87, -0.47, 0.09 - 0.52 * t),
-                    (0.964, -0.41, -0.075 - 0.53 * t),
-                    (1.033 - 0.041 * t, -0.34, -0.13 - 0.595 * t),
-                    (1.163 - 0.097 * t, -0.30, -0.064 - 0.66 * t),
-                ]
-            ) * [k, 1, 1]
-            parts.append(
-                tube(
-                    path,
-                    [0.044, 0.122, 0.115, 0.074, 0.001],
-                    "402156" if j % 2 else "542563",
-                    M.HAIR,
-                    steps=17,
-                    n=12,
-                )
-            )
-        for j in range(9):
-            x = 0.056 + j * 0.079
-            z = -0.765 + 0.388 * (x / 0.76) ** 2
-            y = -((1 - x * x - z * z) ** 0.5) * 0.902
-            length = rng.uniform(0.306, 0.43)
-            path = np.array(
-                [
-                    (x, y, z + 0.03),
-                    (x * 1.04, y - 0.105, z - 0.034),
-                    (x * 1.09, y - 0.129, z - 0.149),
-                    (x * 1.14, y - 0.066, z - 0.249),
-                    (x * 1.09 - 0.048, y + 0.035, z - length),
-                ]
-            ) * [k, 1, 1]
-            parts.append(
-                tube(
-                    path,
-                    [0.033, 0.099, 0.106, 0.066, 0.002],
-                    rng.choice(["35194c", "462057", "5a2868"]),
-                    M.HAIR,
-                    steps=18,
-                    n=13,
-                )
-            )
-    return merge(parts)
-
-
 def facial_skin(actor, mesh):
     """The lower face rotates about the jaw hinge with a soft transition at the cheeks."""
     pose = actor.pose
@@ -275,9 +222,6 @@ def facial_skin(actor, mesh):
         weights[name] = influence
         remaining[:] -= influence
 
-    if not actor.king:
-        fringe = gradient(z, 0.237, 0.61) * gradient(y, -0.52, -0.96) * (mesh.vertices[:, 11] == M.HAIR)
-        add("fringe", fringe)
     front = skin * gradient(y, -0.24, -0.67)
     nose_z = -0.253 if actor.king else -0.337
     add("nose", 0.47 * front * np.exp(-((x / 0.132) ** 2) - ((z - nose_z) / 0.116) ** 2))
@@ -310,12 +254,16 @@ def character(actor, armored=False, bones=False):
                 ears["R"].deform(p),
                 ears["L"].deform(p),
                 crown.moved(p.deform_matrix("crown") @ bind),
-                mane().moved(p.deform_matrix("beard") @ bind),
+                *(chunk.deform(p) for chunk in beard()),
             ]
         )
     if armored:
         parts.extend([helmet().moved(actor.head), plume().moved(actor.head @ transform((0, 0, 1.275)))])
-    portrait = face(actor) if actor.king else expression(actor, armored)
+    elif not actor.king:
+        scalp, groups = crop()
+        parts.append(scalp.moved(actor.head))
+        parts.extend(chunk.deform(p) for chunk in groups)
+    portrait = face(actor) if actor.king else expression(actor)
     parts.append(facial_skin(actor, portrait))
     return merge(parts)
 
