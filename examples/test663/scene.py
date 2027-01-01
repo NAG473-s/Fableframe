@@ -218,4 +218,14 @@ def scene_time(t):
     return min(21.54, max(2.42, t))
 
 
-SOURCES = ("scene.py", "brin.py", "faces.py", "hair.py", "cast.py", "garden.py")
+SOURCES = (
+    "scene.py",
+    "brin.py",
+    "faces.py",
+    "hair.py",
+    "cast.py",
+    "garden.py",
+    "actors.py",
+    "props.py",
+    "wardrobe.py",
+)

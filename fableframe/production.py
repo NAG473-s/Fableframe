@@ -44,7 +44,9 @@ class Take:
     def cache_key(self):
         key = sha256(repr((self.size, self.ss, self.draft, self.fps)).encode())
         script = Path(self.scene.__file__)
-        files = [ROOT / f for f in ("animation.py", "renderer.py", "geometry.py")]
+        files = [
+            ROOT / f for f in ("animation.py", "renderer.py", "geometry.py", "biped.py", "skeleton.py")
+        ]
         files += sorted((ROOT / "native").glob("*.?pp"))
         files += [script.parent / f for f in getattr(self.scene, "SOURCES", [script.name])]
         for f in files:

@@ -8,7 +8,6 @@ import numpy as np
 from fableframe.geometry import Material as M
 from fableframe.geometry import (
     ball,
-    gem,
     hoop,
     merge,
     rgb,
@@ -19,31 +18,15 @@ from fableframe.geometry import (
     xyz,
 )
 
+from .actors import KING, Action, animate
 from .brin import expression
 from .faces import face
+from .props import GOLD, brooch, button, maul, shield, sword
+from .wardrobe import gradient, outfit
 
-GOLD = "f6ad3b"
 STEEL = "617bb5"
-INK = "24152f"
 BLUE = "183475"
-SCARLET = "cc1938"
 PURPLE = "8641be"
-DARK = "2b174c"
-
-
-def button(at, size, color=GOLD):
-    return ball(at, size, color, M.METAL, n=16)
-
-
-def brooch(center, r, color):
-    return merge(
-        [
-            ball((0, 0, 0), (1, 0.40, 1.15), GOLD, M.METAL, n=24),
-            ball((0, -0.19, 0), (0.84, 0.34, 0.96), "602144", M.METAL, n=16),
-            gem((0, -0.43, 0), (0.71, 0.34, 0.85), color),
-            ball((-0.18, -0.69, 0.29), 0.076, "fff8bb", M.GLOW, n=10),
-        ]
-    ).place(center, scale=r)
 
 
 @lru_cache
@@ -138,179 +121,9 @@ def plume():
 
 
 @lru_cache
-def sword():
-    parts = [
-        tube([(0, 0, -0.235), (0, 0, 0.109)], 0.038, "633347", M.FABRIC),
-        button((0, 0, -0.236), 0.063),
-        tube(
-            [
-                (-0.217, 0, 0.161),
-                (-0.126, 0, 0.116),
-                (0, 0, 0.137),
-                (0.126, 0, 0.116),
-                (0.217, 0, 0.161),
-            ],
-            [0.012, 0.045, 0.054, 0.045, 0.012],
-            GOLD,
-            M.METAL,
-            steps=23,
-        ),
-        brooch((0, -0.03, 0.132), 0.072, "26eafa"),
-        rings(
-            [(0.149, 0.055, 0.025), (0.248, 0.090, 0.034), (0.69, 0.078, 0.025), (0.882, 0.001, 0.001)],
-            "bedcff",
-            M.METAL,
-            n=4,
-        ),
-    ]
-    for k in (-1, 1):
-        parts.append(
-            tube(
-                [(k * 0.05, 0, 0.158), (k * 0.09, 0, 0.248), (k * 0.078, 0, 0.69), (0, 0, 0.88)],
-                [0.006, 0.009, 0.006, 0.001],
-                "fff7dc",
-                M.METAL,
-            )
-        )
-    return merge(parts)
-
-
-def boot(side, monster):
-    parts = [
-        ball((0, 0, 0.285), (0.105, 0.114, 0.21), BLUE, M.FABRIC),
-        ball((0, -0.046, 0.107), (0.13, 0.185, 0.098), "542438", M.FABRIC, power=0.72),
-        ball((0, -0.121, 0.117), (0.143, 0.143, 0.112), STEEL, M.METAL, power=0.84),
-        ball((0, -0.062, 0.043), (0.144, 0.196, 0.046), DARK, M.FABRIC, power=0.58),
-        hoop((0, 0, 0.192), 0.119, 0.022, GOLD, M.METAL),
-        ball((0, -0.115, 0.23), (0.085, 0.04, 0.092), STEEL, M.METAL),
-    ]
-    return merge(parts).place(
-        (side * (0.35 if monster else 0.158), 0, 0), rot=(0, 0, side * 16), scale=1.9 if monster else 1
-    )
-
-
-@lru_cache
-def knight_body():
-    parts = [
-        rings(
-            [
-                (0.285, 0.258, 0.174),
-                (0.44, 0.239, 0.186),
-                (0.605, 0.281, 0.226),
-                (0.70, 0.286, 0.203),
-                (0.795, 0.126, 0.135),
-            ],
-            BLUE,
-            M.FABRIC,
-        ),
-        hoop((0, 0, 0.447), (0.246, 0.181), 0.046, "642536", M.FABRIC),
-        ball((0, -0.224, 0.443), (0.077, 0.024, 0.059), GOLD, M.METAL, power=0.48),
-        ball((0, -0.25, 0.443), (0.048, 0.011, 0.036), INK, power=0.55),
-        ball((0, -0.058, 0.649), (0.273, 0.204, 0.161), STEEL, M.METAL, n=38),
-        hoop((0, 0, 0.794), (0.289, 0.244), 0.078, SCARLET, M.FABRIC, rot=(7, 5, 0)),
-        hoop((0, 0, 0.85), (0.267, 0.23), 0.073, "f52840", M.FABRIC, rot=(-3, -7, 0)),
-        brooch((-0.06, -0.299, 0.73), 0.077, "21e6e2"),
-    ]
-    for k in (-1, 1):
-        parts.extend(
-            [
-                boot(k, False),
-                ball(
-                    (k * 0.319, -0.022, 0.605),
-                    (0.094, 0.108, 0.16),
-                    BLUE,
-                    M.FABRIC,
-                    rot=(0, -k * 23, 0),
-                ),
-                ball((k * 0.294, 0, 0.714), (0.154, 0.187, 0.134), STEEL, M.METAL),
-                hoop((k * 0.304, 0, 0.682), (0.151, 0.181), 0.022, GOLD, M.METAL, rot=(0, k * 19, 0)),
-                button((k * 0.322, -0.189, 0.726), 0.022),
-            ]
-        )
-    return merge(parts)
-
-
-@lru_cache
-def glove():
-    parts = [
-        ball((0, 0, 0), (0.098, 0.096, 0.105), "683143", M.FABRIC),
-        hoop((0, 0.091, 0.012), 0.094, 0.019, GOLD, M.METAL, rot=(90, 0, 0)),
-    ]
-    for j in range(3):
-        parts.append(ball((0, -0.060, 0.052 - j * 0.052), (0.085, 0.054, 0.034), "874436", M.FABRIC))
-    parts.append(ball((0.075, -0.033, 0.038), (0.04, 0.067, 0.046), "98543a", M.FABRIC))
-    return merge(parts)
-
-
-@lru_cache
-def shield():
-    return merge(
-        [
-            ball((0, 0, 0), (0.25, 0.047, 0.269), GOLD, M.METAL, n=44),
-            ball((0, -0.03, 0), (0.219, 0.048, 0.235), BLUE, M.METAL, n=44),
-            hoop((0, -0.066, 0), (0.185, 0.2), 0.009, "fcc564", M.METAL, rot=(90, 0, 0)),
-            brooch((0, -0.068, 0), 0.107, "00cef1"),
-            *[button((0.2 * sin(i * pi / 4), -0.052, 0.21 * cos(i * pi / 4)), 0.014) for i in range(8)],
-        ]
-    )
-
-
-def knight(
-    time, *, turn=0, tilt=0, pitch=0, blink=0, mood=0.4, gaze=(0, 0), speech=0.24, drop=0, armored=False
-):
-    breath = 0.008 * sin(time * 4)
-    head = transform((0, -0.057, 1.287 + breath - 0.027 * drop), (pitch, tilt, turn), 0.311)
-    hand = (-0.365, -0.241, 0.532 + 0.022 * sin(3 * time) - 0.087 * drop)
-    scarf = tube(
-        [
-            (-0.08, 0.14, 0.798),
-            (-0.34, 0.234, 0.782),
-            (-0.58, 0.26, 0.694 + 0.035 * sin(4 * time)),
-            (-0.81, 0.321, 0.74 + 0.058 * sin(3 * time)),
-            (-0.94, 0.37, 0.693 + 0.063 * sin(5 * time)),
-        ],
-        [0.065, 0.079, 0.081, 0.065, 0.016],
-        SCARLET,
-        M.FABRIC,
-        flat=0.28,
-        up=(0, 1, 0),
-        steps=22,
-    )
-    portrait = (
-        merge([helmet(), face(False, mood=mood, gaze=gaze, speech=speech, blink=blink)])
-        if armored
-        else expression(blink, mood, gaze, speech)
-    )
-    forearm = tube(
-        [(-0.33, 0.012, 0.543), (-0.37, -0.115, 0.482 - 0.074 * drop), hand],
-        [0.087, 0.093, 0.076],
-        BLUE,
-        M.FABRIC,
-        steps=12,
-    )
-    return merge(
-        [
-            knight_body(),
-            scarf,
-            forearm,
-            portrait.moved(head),
-            ball((0, -0.01, 0.956), (0.131, 0.128, 0.239), "dc8458", M.SKIN, n=32),
-            *(
-                [plume().moved(head @ transform((0, 0, 1.275), (0, 5 * sin(time * 4), 0)))]
-                if armored
-                else []
-            ),
-            glove().place(hand),
-            sword().place(hand, (0, -19 - 28 * drop + 3 * sin(time * 2), 0)),
-            glove().place((0.334, -0.172, 0.525)),
-            shield().place((0.331, -0.253, 0.547 - 0.044 * drop), (1, 8, 22)),
-        ]
-    )
-
-
-@lru_cache
 def regalia():
     parts = []
+    ears = {}
     for side in (-1, 1):
         # Curving ridged horns, with a warm gradient towards the tip.
         horn = np.array(
@@ -339,6 +152,7 @@ def regalia():
                     rot=(0, side * 54, 0),
                 )
             )
+        n = len(parts)
         ear = np.array(
             [(0.801, 0.04, 0.043), (1.092, 0.014, 0.096), (1.331, 0.009, 0.222), (1.495, 0.07, 0.309)]
         ) * [side, 1, 1]
@@ -359,6 +173,11 @@ def regalia():
         parts.append(
             hoop((side * 1.114, -0.106, -0.168), (0.096, 0.143), 0.035, GOLD, M.METAL, rot=(85, 0, 0))
         )
+        ear_mesh = merge(parts[n:]).place(KING.bind[KING.index["head"]], scale=0.711)
+        del parts[n:]
+        weight = gradient(abs(ear_mesh.vertices[:, 0]), 0.73, 1.015)
+        sign = "R" if side < 0 else "L"
+        ears[sign] = KING.skin(ear_mesh, {"ear." + sign: 1 - weight, "earTip." + sign: weight})
         for j in range(3):
             px = side * (0.093 + j * 0.101)
             pz = 0.54 + 0.102 * (j % 2)
@@ -366,6 +185,8 @@ def regalia():
             parts.append(
                 ball((px, y, pz), (0.047, 0.021, 0.058), "9c52c7", M.SKIN, rot=(0, side * 17, 0))
             )
+    horns = merge(parts)
+    parts = []
     # Crown with eight raised points and a garnet in the center.
     a = np.linspace(-np.pi, np.pi, 113)
     spike = (0.5 + 0.5 * np.cos(8 * a)) ** 2.5
@@ -385,141 +206,7 @@ def regalia():
         parts.append(button((0.601 * sin(a), -0.601 * cos(a), 1.445), 0.064))
         if j:
             parts.append(ball((0.541 * sin(a), -0.541 * cos(a), 1.105), 0.072, "e52c43", M.GEM))
-    return merge(parts)
-
-
-@lru_cache
-def king_body():
-    parts = [
-        ball((0, 0.026, 1.034), (0.795, 0.568, 0.845), DARK, M.FABRIC, n=48),
-        ball((0, 0.424, 1.004), (1.026, 0.398, 1.04), SCARLET, M.FABRIC, n=48),
-        ball((0, -0.401, 1.053), (0.63, 0.251, 0.687), "543381", M.METAL, n=48),
-        hoop((0, 0, 0.724), (0.767, 0.557), 0.079, "281333", M.FABRIC, n=48),
-        brooch((0, -0.617, 0.707), 0.164, "ee193d"),
-        hoop((0, 0, 1.499), (0.742, 0.579), 0.142, SCARLET, M.FABRIC, rot=(9, 0, 0)),
-        brooch((0, -0.732, 1.158), 0.246, "f51a4b"),
-    ]
-    for j in range(19):
-        u = (j - 9) / 9
-        parts.append(
-            hoop(
-                (0.705 * u, -0.666 + 0.17 * u * u, 1.169 + 0.348 * u * u),
-                (0.068, 0.056),
-                0.024,
-                GOLD,
-                M.METAL,
-                rot=(90, j * 4, 50 * (j % 2)),
-            )
-        )
-    for side in (-1, 1):
-        parts.extend(
-            [
-                boot(side, True),
-                ball((side * 0.803, 0, 1.371), (0.408, 0.472, 0.315), "48346d", M.METAL, n=32),
-                hoop(
-                    (side * 0.827, 0, 1.302), (0.4, 0.458), 0.055, GOLD, M.METAL, rot=(0, side * 18, 0)
-                ),
-                ball(
-                    (side * 0.884, -0.068, 1.094),
-                    (0.247, 0.246, 0.396),
-                    PURPLE,
-                    M.SKIN,
-                    rot=(0, -side * 24, 0),
-                ),
-            ]
-        )
-        for j in range(3):
-            x = side * (0.77 + 0.175 * j)
-            parts.append(
-                tube(
-                    [
-                        (x, -0.026, 1.58 - 0.091 * j),
-                        (x + 0.065 * side, -0.06, 1.743 - 0.092 * j),
-                        (x + 0.167 * side, -0.06, 1.915 - 0.09 * j),
-                    ],
-                    [0.129, 0.079, 0.002],
-                    GOLD,
-                    M.METAL,
-                    n=18,
-                    steps=13,
-                )
-            )
-    return merge(parts)
-
-
-@lru_cache
-def palm(open_hand):
-    # Local +Z points from the wrist to the fingertips.
-    parts = [
-        ball((0, 0, 0.136), (0.228, 0.143, 0.236), PURPLE, M.SKIN, n=32),
-        rings(
-            [
-                (-0.18, 0.168, 0.172),
-                (-0.162, 0.19, 0.19),
-                (-0.039, 0.176, 0.176),
-                (0.005, 0.165, 0.165),
-            ],
-            DARK,
-            M.METAL,
-        ),
-        hoop((0, 0, -0.166), 0.191, 0.031, GOLD, M.METAL),
-        hoop((0, 0, -0.017), 0.175, 0.032, GOLD, M.METAL),
-        button((0, -0.184, -0.093), 0.048),
-    ]
-    if open_hand:
-        for i in range(4):
-            u = (i - 1.5) / 1.5
-            tip = (0.254 * u, -0.019, 0.65 - 0.10 * u * u)
-            parts.append(
-                tube(
-                    [(0.15 * u, 0, 0.245), (0.205 * u, -0.007, 0.39), tip],
-                    [0.074, 0.069, 0.061],
-                    PURPLE,
-                    M.SKIN,
-                    steps=12,
-                )
-            )
-            parts.append(ball(tip, 0.061, PURPLE, M.SKIN, n=16))
-            parts.append(ball((tip[0], 0.022, tip[2] - 0.006), (0.05, 0.034, 0.063), "683094", n=14))
-        tip = (-0.346, -0.074, 0.253)
-        parts.append(
-            tube(
-                [(-0.066, 0, 0.053), (-0.202, -0.056, 0.109), tip],
-                [0.116, 0.096, 0.071],
-                PURPLE,
-                M.SKIN,
-                steps=14,
-            )
-        )
-        parts.append(ball(tip, 0.071, PURPLE, M.SKIN, n=16))
-    else:
-        for j in range(4):
-            parts.append(ball(((j - 1.5) * 0.11, -0.079, 0.238), (0.086, 0.126, 0.118), PURPLE, M.SKIN))
-        parts.append(ball((-0.146, -0.141, 0.089), (0.127, 0.099, 0.098), PURPLE, M.SKIN))
-    return merge(parts)
-
-
-def king(time, *, turn=0, tilt=0, pitch=0, blink=0, mood=0, speech=0, wave=0, gaze=(0, 0)):
-    breath = 0.032 * sin(3 * time)
-    head = transform((0, -0.138, 2.139 + breath), (pitch, tilt, turn), 0.792)
-    parts = [
-        king_body(),
-        regalia().moved(head),
-        mane().moved(head),
-        face(True, mood=mood, blink=blink, speech=speech, gaze=gaze).moved(head),
-    ]
-    for side in (-1, 1):
-        lift = wave if side == 1 else 0
-        elbow = (side * 1.014, -0.147 - 0.056 * lift, 0.94 + 0.324 * lift)
-        angle = 151 - 139 * lift + sin(time * 10) * lift * 11
-        arm = transform(elbow, (24 * lift, side * angle, 0))
-        parts.append(ball(elbow, 0.213, PURPLE, M.SKIN))
-        parts.append(ball((0, 0, 0.254), (0.193, 0.191, 0.355), PURPLE, M.SKIN).moved(arm))
-        hand = arm @ transform(
-            (0, 0, 0.534), (0, side * (-16 + lift * (5 + sin(time * 10 - 0.8) * 22)), side * 8)
-        )
-        parts.append(palm(lift > 0.27).moved(hand))
-    return merge(parts)
+    return horns, ears, merge(parts)
 
 
 @lru_cache
@@ -574,3 +261,87 @@ def mane():
                 )
             )
     return merge(parts)
+
+
+def facial_skin(actor, mesh):
+    """The lower face rotates about the jaw hinge with a soft transition at the cheeks."""
+    pose = actor.pose
+    y, z = mesh.vertices[:, 1:3].T
+    jaw = gradient(z, -0.35, -0.84) * gradient(y, 0.12, -0.645)
+    bind = transform(pose.skeleton.bind[pose.skeleton.index["head"]], scale=actor.body.head_radius)
+    weights = {"head": 1 - jaw, "jaw": jaw}
+    if not actor.king:
+        fringe = gradient(z, 0.19, 0.61) * gradient(y, -0.52, -0.96)
+        weights["head"] -= fringe
+        weights["fringe"] = fringe
+    return pose.skeleton.skin(mesh.moved(bind), weights).deform(pose)
+
+
+def character(actor, armored=False, bones=False):
+    """Build the posed character and attach weapons to their solved wrists."""
+    a, p = actor.action, actor.pose
+    parts = [(maul() if actor.king else sword()).moved(actor.weapon)]
+    if not actor.king:
+        parts.append(shield().moved(actor.shield))
+    if bones:
+        parts.append(actor.pose.debug_mesh(0.012 if not actor.king else 0.02))
+        return merge(parts)
+    parts.append(outfit(actor))
+    if actor.king:
+        horns, ears, crown = regalia()
+        bind = transform(KING.bind[KING.index["head"]], scale=actor.body.head_radius)
+        parts.extend(
+            [
+                horns.moved(actor.head),
+                ears["R"].deform(p),
+                ears["L"].deform(p),
+                crown.moved(p.deform_matrix("crown") @ bind),
+                mane().moved(p.deform_matrix("beard") @ bind),
+            ]
+        )
+    if armored:
+        parts.extend([helmet().moved(actor.head), plume().moved(actor.head @ transform((0, 0, 1.275)))])
+    portrait = (
+        face(actor.king, mood=a.mood, gaze=a.gaze, speech=a.speech, blink=a.blink)
+        if armored or actor.king
+        else expression(a.blink, a.mood, a.gaze, a.speech)
+    )
+    parts.append(facial_skin(actor, portrait))
+    return merge(parts)
+
+
+def knight(
+    time, *, turn=0, tilt=0, pitch=0, blink=0, mood=0.4, gaze=(0, 0), speech=0.24, drop=0, armored=False
+):
+    a = Action(
+        face=(pitch, tilt, turn),
+        blink=blink,
+        mood=mood,
+        gaze=gaze,
+        speech=speech,
+        right=(-0.32, -0.35, 0.882 - 0.19 * drop, 15, -18 - 32 * drop, 0),
+        left=(0.27, -0.32, 0.90 - 0.12 * drop, -9, 0, 17),
+        wind=drop,
+    )
+    return character(animate(a, time), armored)
+
+
+def king(time, *, turn=0, tilt=0, pitch=0, blink=0, mood=0, speech=0, wave=0, gaze=(0, 0)):
+    a = Action(
+        face=(pitch, tilt, turn),
+        blink=blink,
+        mood=mood,
+        gaze=gaze,
+        speech=speech,
+        left=(
+            1.34 + 0.09 * wave,
+            -0.53 - 0.26 * wave,
+            0.864 + 1.02 * wave,
+            12,
+            24 + (154 + sin(time * 10) * 22) * wave,
+            8,
+        ),
+        curl=0.75 - 0.72 * wave,
+        spread=wave,
+    )
+    return character(animate(a, time, True))

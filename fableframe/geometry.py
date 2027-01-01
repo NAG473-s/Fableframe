@@ -16,7 +16,9 @@ class Material(IntEnum):
     GLOW = 6
     UNLIT = 7
     GEM = 8
+    LEATHER = 9
     STONE = 10
+    LEAF = 11
 
 
 @lru_cache(maxsize=512)

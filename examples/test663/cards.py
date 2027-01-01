@@ -11,7 +11,7 @@ from fableframe.animation import ease, track
 from fableframe.geometry import Material as M
 from fableframe.geometry import ball, hoop, merge, rings, tube
 
-from .cast import GOLD, brooch
+from .props import GOLD, brooch
 
 INK = "#180f26"
 IVORY = "#fff8d8"

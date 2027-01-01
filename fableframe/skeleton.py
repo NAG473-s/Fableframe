@@ -118,6 +118,16 @@ class Pose:
         self._update(i)
         return self
 
+    def turn_many(self, rotations):
+        """Apply local poses to any number of joints, then traverse the tree once."""
+        indexed = [
+            (self.skeleton.index[name], transform(rot=r)[:3, :3]) for name, r in rotations.items()
+        ]
+        for i, rot in indexed:
+            self.local[i, :3, :3] = rot
+        self._update(0)
+        return self
+
     def orient(self, joint, axes):
         """Set the orientation of a joint in world space."""
         i = self.skeleton.index[joint]
