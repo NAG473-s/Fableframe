@@ -13,9 +13,9 @@ static V defocus(const vector<V> &image, const vector<float> &radius, int x, int
     float sum = 1;
     V acc = image[i];
     float step = r / std::sqrt(float(taps));
-    V angle = disk[int(phase(x, y, g.view.shiftX * 8, g.view.shiftY * 4) * 64)];
+    const auto &pattern = patterns[phaseIndex(x, y, g.view.shiftX * 8, g.view.shiftY * 4)];
     for (int k = 0; k < taps; ++k) {
-        V d = rotated(disk[k], angle);
+        V d = pattern[k];
         float off = d.z * step;
         int sx = std::clamp(int(x + d.x * off + .5f), 0, w - 1);
         int sy = std::clamp(int(y + d.y * off + .5f), 0, h - 1);
@@ -27,24 +27,41 @@ static V defocus(const vector<V> &image, const vector<float> &radius, int x, int
     return mix(image[i], acc / sum, smooth(.55f, 1.3f, r));
 }
 
-static void blur(vector<V> &pixels, int w, int h, int radius) {
-    vector<V> tmp(pixels.size());
-    for (int axis = 0; axis < 2; ++axis) {
-        int count = axis ? w : h, size = axis ? h : w, step = axis ? w : 1;
-        float gain = 1.f / (2 * radius + 1);
+static void blur(vector<V> &pixels, int w, int h, int radius, vector<V> &tmp) {
+    tmp.resize(pixels.size());
+    const float gain = 1.f / (2 * radius + 1);
 #pragma omp parallel for
-        for (int i = 0; i < count; ++i) {
-            int start = axis ? i : i * w;
-            auto at = [&](int k) { return pixels[start + std::clamp(k, 0, size - 1) * step]; };
-            V sum;
-            for (int j = -radius; j <= radius; ++j)
-                sum += at(j);
-            for (int j = 0; j < size; ++j) {
-                tmp[start + j * step] = sum * gain;
-                sum += at(j + radius + 1) - at(j - radius);
+    for (int y = 0; y < h; ++y) {
+        const V *row = pixels.data() + y * w;
+        V sum;
+        for (int x = -radius; x <= radius; ++x)
+            sum += row[std::clamp(x, 0, w - 1)];
+        for (int x = 0; x < w; ++x) {
+            tmp[y * w + x] = sum * gain;
+            sum += row[std::min(w - 1, x + radius + 1)] - row[std::max(0, x - radius)];
+        }
+    }
+    // Process a strip of neighboring columns in lockstep. Each scanline
+    // remains contiguous in memory and each sum keeps the original order.
+    constexpr int width = 128;
+#pragma omp parallel for
+    for (int x = 0; x < w; x += width) {
+        alignas(64) V sums[width];
+        int n = std::min(width, w - x);
+        for (int j = -radius; j <= radius; ++j) {
+            const V *row = tmp.data() + std::clamp(j, 0, h - 1) * w + x;
+            for (int i = 0; i < n; ++i)
+                sums[i] += row[i];
+        }
+        for (int y = 0; y < h; ++y) {
+            V *dest = pixels.data() + y * w + x;
+            const V *upper = tmp.data() + std::min(h - 1, y + radius + 1) * w + x;
+            const V *lower = tmp.data() + std::max(0, y - radius) * w + x;
+            for (int i = 0; i < n; ++i) {
+                dest[i] = sums[i] * gain;
+                sums[i] += upper[i] - lower[i];
             }
         }
-        pixels.swap(tmp);
     }
 }
 
@@ -56,10 +73,11 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
     for (int i = 0; i < int(radius.size()); ++i)
         radius[i] = std::min(g.view.h * .023f, aperture * std::abs(1 / g.depth[i] - 1 / s.focus));
     // A small prefilter suppresses high-frequency shimmer in distant bokeh.
+    vector<V> scratch;
     vector<V> src = hdr;
     if (s.quality) {
         vector<V> soft = hdr;
-        blur(soft, g.view.w, g.view.h, std::max(1, g.view.h / 515));
+        blur(soft, g.view.w, g.view.h, std::max(1, g.view.h / 515), scratch);
 #pragma omp parallel for
         for (int i = 0; i < int(radius.size()); ++i)
             src[i] = mix(hdr[i], soft[i], smooth(2.f, 6.f, radius[i]));
@@ -82,9 +100,9 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
             bright[y * w + x] = pixel * sat((luma(pixel) - .7f) * .85f);
         }
     if (s.bloom > 0) {
-        blur(bright, w, h, std::max(1, h / 100));
-        blur(bright, w, h, std::max(1, h / 65));
-        blur(bright, w, h, std::max(1, h / 55));
+        blur(bright, w, h, std::max(1, h / 100), scratch);
+        blur(bright, w, h, std::max(1, h / 65), scratch);
+        blur(bright, w, h, std::max(1, h / 55), scratch);
     }
 #pragma omp parallel for
     for (int y = 0; y < h; ++y)

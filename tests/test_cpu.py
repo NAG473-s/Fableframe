@@ -10,7 +10,7 @@ from unittest.mock import patch
 import numpy as np
 
 from examples import pose_study
-from fableframe import Camera, Lighting, Material, merge, render
+from fableframe import Camera, Lighting, Material, Mesh, merge, render
 from fableframe.geometry import ball, surface
 from fableframe.production import Production, Take, worker_threads
 from fableframe.renderer import _load
@@ -49,6 +49,40 @@ class Processor(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parallel.prepare(priority=(take.count,))
 
+    def test_tile_rejection_preserves_edges_and_nearby_surfaces(self):
+        # A partial foreground rectangle occludes the left half of a wider
+        # background. Repeating a small face triggers depth tile snapshots.
+        def panel(x0, x1, y, z, color, mat=Material.MATTE):
+            return surface([[(x0, y, -z), (x1, y, -z)], [(x0, y, z), (x1, y, z)]], color, mat)
+
+        front = panel(-1, 0.04, 0, 0.8, "273cbd")
+        patchwork = panel(-0.02, 0.02, 0.01, 0.02, "ec4569")
+        # A visible sliver, an entirely hidden panel, a near-coincident
+        # closer panel and two particles, one behind the opaque surface.
+        rest = [
+            panel(-0.75, 0.85, 0.48, 0.6, "b95d29"),
+            panel(-0.6, -0.3, 0.15, 0.3, "5ab764"),
+            panel(-0.5, -0.2, -0.00001, 0.16, "e8b137"),
+            panel(-0.6, -0.4, 0.41, 0.22, "aaff10", Material.ENERGY),
+            panel(-0.3, 0.1, -0.21, 0.06, "44bbff", Material.ENERGY),
+        ]
+        cam = Camera((0, -2, 0), (0, 0, 0), 42)
+        light = Lighting(key=(0, -1, 0), sun=(0.24, -1, 0.15))
+
+        def evaluate(repeats):
+            filler = Mesh(patchwork.vertices, np.tile(patchwork.faces, (repeats, 1)))
+            return render(
+                merge([front, filler, *rest]),
+                cam,
+                light,
+                (113, 127),
+                quality=False,
+                jitter=(-0.375, 0.125),
+                linear=True,
+            )
+
+        np.testing.assert_array_equal(evaluate(1), evaluate(65537))
+
     def test_portable_and_wide_paths(self):
         # Include single and uneven leaves, coincident triangle centroids,
         # rays in different octants, and a triangle crossing the near plane.
@@ -63,14 +97,33 @@ class Processor(unittest.TestCase):
             with patch.dict(os.environ, FABLEFRAME_PORTABLE=portable):
                 _load.cache_clear()
                 return [
-                    render(mesh, cam, Lighting(), (81, 84), quality=False, indirect=15, linear=True)
-                    for mesh in (floor, merge([floor] * 11), patchwork)
+                    render(
+                        mesh,
+                        cam,
+                        Lighting(),
+                        size,
+                        quality=quality,
+                        indirect=15,
+                        linear=True,
+                        jitter=(0.3, -0.41),
+                    )
+                    for mesh, size, quality in (
+                        (floor, (1, 13), False),
+                        (merge([floor] * 11), (81, 84), False),
+                        (patchwork, (81, 84), False),
+                        (patchwork, (139, 103), True),
+                    )
                 ]
 
         try:
             expected = frames("1")
             accelerated = frames("0")
+            # Drop -march=native without disabling SIMD. On an AVX2 host
+            # this loads an additional SSE2 tree into the same process.
+            with patch("fableframe.renderer.platform.machine", return_value="generic"):
+                baseline = frames("0")
         finally:
             _load.cache_clear()
-        for a, b in zip(expected, accelerated, strict=True):
-            np.testing.assert_allclose(a, b, rtol=3e-6, atol=1e-6)
+        for variant in (accelerated, baseline):
+            for a, b in zip(expected, variant, strict=True):
+                np.testing.assert_array_equal(a, b)

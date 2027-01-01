@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "math.hpp"
+#if defined(__AVX512F__) && !defined(FABLEFRAME_SCALAR)
+#include <immintrin.h>
+#endif
 
 // Shadow maps and the main camera share the same clipping and coverage rules.
 struct Surface {
@@ -19,6 +22,41 @@ struct Buffer {
     Buffer(View v, bool shadow)
         : view(v), depth(v.w * v.h, farPlane), surface(shadow ? 0 : v.w * v.h), ortho(shadow) {}
 
+    // Every successful depth write decreases z. A snapshot therefore stays
+    // conservative even after later triangles cover part of the tile.
+    static constexpr int tile = 8;
+    vector<float> farthest;
+    unsigned submitted = 0;
+
+    void refresh() {
+        int cols = (view.w + tile - 1) / tile;
+        int rows = (view.h + tile - 1) / tile;
+        farthest.resize(cols * rows);
+        for (int by = 0; by < rows; ++by) {
+            for (int bx = 0; bx < cols; ++bx) {
+                int r = std::min(view.w, tile * (bx + 1)), b = std::min(view.h, tile * (by + 1));
+                float z = 0;
+                for (int y = by * tile; y < b; ++y)
+                    for (int x = bx * tile; x < r; ++x)
+                        z = std::max(z, depth[y * view.w + x]);
+                farthest[by * cols + bx] = z;
+            }
+        }
+    }
+
+    bool hidden(int x0, int x1, int y0, int y1, float nearest) {
+        if (++submitted % 131072 == 0)
+            refresh();
+        if (farthest.empty())
+            return false;
+        int cols = (view.w + tile - 1) / tile;
+        for (int by = y0 / tile; by <= y1 / tile; ++by)
+            for (int bx = x0 / tile; bx <= x1 / tile; ++bx)
+                if (farthest[by * cols + bx] > nearest)
+                    return false;
+        return true;
+    }
+
     static Vertex cut(Vertex a, Vertex b, float near) {
         float t = (near - a.position.z) / (b.position.z - a.position.z);
         return {mix(a.position, b.position, t), mix(a.normal, b.normal, t), mix(a.color, b.color, t),
@@ -34,6 +72,11 @@ struct Buffer {
         int y1 = std::min(float(view.h - 1), std::floor(std::max({p.y, q.y, r.y})));
         if (x0 > x1 || y0 > y1)
             return;
+        // Two barycentric weights can be negative within the edge
+        // tolerance. Leave headroom for that and for floating point error.
+        float nearest = std::min({p.z, q.z, r.z}) - .00005f * std::max({p.z, q.z, r.z});
+        if (hidden(x0, x1, y0, y1, nearest))
+            return;
         V e = q - p, f = r - p;
         float area = e.x * f.y - e.y * f.x;
         if (std::abs(area) < 1e-8f)
@@ -41,6 +84,18 @@ struct Buffer {
         float inv = 1 / area;
         float bx = f.y * inv, by = -f.x * inv, cx = -e.y * inv, cy = e.x * inv;
         float iz0 = 1 / p.z, iz1 = 1 / q.z, iz2 = 1 / r.z;
+        auto paint = [&](int i, float wa, float wb, float wc, float z) {
+            depth[i] = z;
+            wa *= z;
+            wb *= z;
+            wc *= z;
+            surface[i] = {a.normal * wa + b.normal * wb + c.normal * wc,
+                          a.color * wa + b.color * wb + c.color * wc,
+                          ta * wa + tb * wb + tc * wc,
+                          a.u * wa + b.u * wb + c.u * wc,
+                          a.v * wa + b.v * wb + c.v * wc,
+                          int(a.material)};
+        };
         // A thin triangle at a grazing angle can have an almost full-screen
         // bounding box. Intersect long scanlines with its three half-planes.
         for (int y = y0; y <= y1; ++y) {
@@ -60,6 +115,49 @@ struct Buffer {
                 clip(c0, cx);
                 clip(1 - b0 - c0, -bx - cx);
             }
+#if defined(__AVX512F__) && !defined(FABLEFRAME_SCALAR)
+            // Sixteen adjacent pixel centers share the two scanline constants.
+            // Mask the last vector to stay inside the row, including narrow images.
+            if ((shadow || int(a.material) != Energy) && right - left >= (shadow ? 4 : 8) &&
+                view.w <= (1 << 24)) {
+                const __m512 dyB = _mm512_set1_ps((y - p.y) * by);
+                const __m512 dyC = _mm512_set1_ps((y - p.y) * cy);
+                const __m512 offset =
+                    _mm512_setr_ps(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+                for (int sx = left; sx <= right; sx += 16) {
+                    __m512 xs = _mm512_add_ps(offset, _mm512_set1_ps(float(sx)));
+                    __m512 dx = _mm512_sub_ps(xs, _mm512_set1_ps(p.x));
+                    __m512 wb = _mm512_add_ps(_mm512_mul_ps(dx, _mm512_set1_ps(bx)), dyB);
+                    __m512 wc = _mm512_add_ps(_mm512_mul_ps(dx, _mm512_set1_ps(cx)), dyC);
+                    __m512 wa = _mm512_sub_ps(_mm512_sub_ps(_mm512_set1_ps(1), wb), wc);
+                    __m512 least = _mm512_min_ps(wa, _mm512_min_ps(wb, wc));
+                    __mmask16 mask = (1u << std::min(16, right - sx + 1)) - 1u;
+                    mask &= _mm512_cmp_ps_mask(least, _mm512_set1_ps(-1e-5f), _CMP_GE_OQ);
+                    if (!mask)
+                        continue;
+                    float *out = depth.data() + y * view.w + sx;
+                    __m512 prev = _mm512_maskz_loadu_ps(mask, out);
+                    if constexpr (shadow) {
+                        __m512 z = _mm512_add_ps(_mm512_add_ps(_mm512_mul_ps(wa, _mm512_set1_ps(p.z)),
+                                                               _mm512_mul_ps(wb, _mm512_set1_ps(q.z))),
+                                                 _mm512_mul_ps(wc, _mm512_set1_ps(r.z)));
+                        _mm512_mask_storeu_ps(out, mask & _mm512_cmp_ps_mask(z, prev, _CMP_LT_OQ), z);
+                    } else {
+                        wa = wa * _mm512_set1_ps(iz0);
+                        wb = wb * _mm512_set1_ps(iz1);
+                        wc = wc * _mm512_set1_ps(iz2);
+                        __m512 z = _mm512_maskz_div_ps(mask, _mm512_set1_ps(1), wa + wb + wc);
+                        unsigned visible = mask & _mm512_cmp_ps_mask(z, prev, _CMP_LT_OQ);
+                        while (visible) {
+                            int lane = __builtin_ctz(visible);
+                            paint(y * view.w + sx + lane, wa[lane], wb[lane], wc[lane], z[lane]);
+                            visible &= visible - 1;
+                        }
+                    }
+                }
+                continue;
+            }
+#endif
             for (int x = left; x <= right; ++x) {
                 float wb = (x - p.x) * bx + (y - p.y) * by, wc = (x - p.x) * cx + (y - p.y) * cy;
                 float wa = 1 - wb - wc;
@@ -95,16 +193,7 @@ struct Buffer {
                         }
                         continue;
                     }
-                    depth[i] = z;
-                    wa *= z;
-                    wb *= z;
-                    wc *= z;
-                    surface[i] = {a.normal * wa + b.normal * wb + c.normal * wc,
-                                  a.color * wa + b.color * wb + c.color * wc,
-                                  ta * wa + tb * wb + tc * wc,
-                                  a.u * wa + b.u * wb + c.u * wc,
-                                  a.v * wa + b.v * wb + c.v * wc,
-                                  int(a.material)};
+                    paint(i, wa, wb, wc, z);
                 }
             }
         }
@@ -207,13 +296,35 @@ inline float phase(int x, int y, float dx = 0, float dy = 0) {
     auto fract = [](float v) { return v - std::floor(v); };
     return fract(52.982f * fract((x + dx) * .06711056f + (y + dy) * .00583715f));
 }
+inline int phaseIndex(int x, int y, float ox, float oy) {
+    return std::min(63, int(phase(x, y, ox, oy) * 64));
+}
+inline int phaseIndex(int x, int y, const Settings &s) {
+    return phaseIndex(x, y, s.jitterX * 7, s.jitterY * 11);
+}
 inline V rotationAt(int x, int y, const Settings &s) {
-    return disk[int(phase(x, y, s.jitterX * 7, s.jitterY * 11) * 64)];
+    return disk[phaseIndex(x, y, s)];
 }
 
-inline V rotated(V v, V d) {
-    return {v.x * d.x - v.y * d.y, v.x * d.y + v.y * d.x, v.z};
-}
+// The lens, both shadow maps and the occlusion filter sample the same
+// 64 rotated spirals. Tabulate the unit directions once at startup.
+struct alignas(64) Pattern {
+    float x[48], y[48], z[48];
+    V operator[](int k) const { return {x[k], y[k], z[k]}; }
+};
+const auto patterns = []() {
+    std::array<Pattern, 64> out;
+    for (int i = 0; i < 64; i++) {
+        V d = disk[i];
+        for (int j = 0; j < 48; j++) {
+            V v = disk[j];
+            out[i].x[j] = v.x * d.x - v.y * d.y;
+            out[i].y[j] = v.x * d.y + v.y * d.x;
+            out[i].z[j] = v.z;
+        }
+    }
+    return out;
+}();
 
 // Two-scale blocker search for contact-hardening area shadows. Receiver-plane
 // correction accounts for the change in depth along a sloping lit surface.
@@ -230,23 +341,71 @@ struct Shadow : Buffer {
         V q = view.project(view.toCamera(p), true);
         return (sample(int(q.x + .5f), int(q.y + .5f)) + .004f) >= q.z;
     }
-    float visibility(V pos, V normal, V rotation, int taps) const {
+    float visibility(V pos, V normal, const Pattern &rotation, int taps) const {
         float nf = std::max(.14f, -dot(normal, view.forward));
         V q = view.project(view.toCamera(pos + normal * (.93f / view.focal)), true);
         if (q.x < 0 || q.y < 0 || q.x >= view.w || q.y >= view.h)
             return 1;
         V slope{dot(normal, view.right) / nf, dot(normal, view.down) / nf, 0};
+        float occluders = 0, total = 0;
+        float search = std::clamp(view.focal * softness * .183f, 1.5f, .054f * view.w);
+        int searchTaps = taps > 12 ? 10 : 5;
+#if defined(__AVX512F__) && !defined(FABLEFRAME_SCALAR)
+        // Evaluate receiver depth and slope compensation on sixteen shadow taps.
+        // The scalar sum preserves the order of the reference filter.
+        auto difference = [&](int k, __m512 r, __mmask16 mask) {
+            __m512 dx = _mm512_load_ps(rotation.x + k) * r;
+            __m512 dy = _mm512_load_ps(rotation.y + k) * r;
+            __m512i sx = _mm512_cvttps_epi32(_mm512_set1_ps(q.x) + dx + _mm512_set1_ps(.5f));
+            __m512i sy = _mm512_cvttps_epi32(_mm512_set1_ps(q.y) + dy + _mm512_set1_ps(.5f));
+            mask &= _mm512_cmplt_epu32_mask(sx, _mm512_set1_epi32(view.w));
+            mask &= _mm512_cmplt_epu32_mask(sy, _mm512_set1_epi32(view.h));
+            auto i = _mm512_add_epi32(sx, _mm512_mullo_epi32(sy, _mm512_set1_epi32(view.w)));
+            auto d = _mm512_mask_i32gather_ps(_mm512_set1_ps(farPlane), mask, i, depth.data(), 4);
+            auto u = _mm512_cvtepi32_ps(sx) - _mm512_set1_ps(q.x);
+            auto v = _mm512_cvtepi32_ps(sy) - _mm512_set1_ps(q.y);
+            auto correction = u * _mm512_set1_ps(slope.x) + v * _mm512_set1_ps(slope.y);
+            auto dz = (_mm512_set1_ps(q.z) - d) * _mm512_set1_ps(view.focal);
+            return dz + _mm512_min_ps(_mm512_max_ps(correction, _mm512_set1_ps(-10.f)),
+                                      _mm512_set1_ps(10.f));
+        };
+        alignas(64) float values[16];
+        const __m512 indices = _mm512_setr_ps(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+        __m512 factors = indices / _mm512_set1_ps(searchTaps);
+        auto dist = _mm512_set1_ps(search) * (factors * factors);
+        auto deltaZ = difference(0, dist, (1u << searchTaps) - 1u);
+        unsigned blocked =
+            ((1u << searchTaps) - 1u) & _mm512_cmp_ps_mask(deltaZ, _mm512_set1_ps(1.3f), _CMP_GT_OQ) &
+            _mm512_cmp_ps_mask(dist, _mm512_set1_ps(softness) * deltaZ + _mm512_set1_ps(2), _CMP_LT_OQ);
+        _mm512_store_ps(values, _mm512_min_ps(deltaZ, _mm512_set1_ps(.54f * view.focal)));
+        while (blocked) {
+            total += values[__builtin_ctz(blocked)];
+            occluders += 1;
+            blocked &= blocked - 1;
+        }
+        float radius = std::clamp(softness * total / std::max(1.f, occluders), 1.25f, search * 1.6f);
+        float sum = 0, step = radius / std::sqrt(float(taps));
+        for (int k = 0; k < taps; k += 16) {
+            auto r = _mm512_load_ps(rotation.z + k) * _mm512_set1_ps(step);
+            int count = std::min(taps - k, 16);
+            auto dz = difference(k, r, (1u << count) - 1u);
+            auto bias =
+                _mm512_set1_ps(.76f) + r * _mm512_set1_ps(.021f) + _mm512_set1_ps((1 - nf) * .7f);
+            auto light = _mm512_set1_ps(.5f) + (bias - dz) * _mm512_set1_ps(.91f);
+            _mm512_store_ps(
+                values, _mm512_min_ps(_mm512_set1_ps(1), _mm512_max_ps(_mm512_setzero_ps(), light)));
+            for (int j = 0; j < count; ++j)
+                sum += values[j];
+        }
+#else
         auto delta = [&](float x, float y) {
             int sx = int(q.x + x + .5f), sy = int(q.y + y + .5f);
             float dz = (q.z - sample(sx, sy)) * view.focal;
             float correction = (sx - q.x) * slope.x + (sy - q.y) * slope.y;
             return dz + std::clamp(correction, -10.f, 10.f);
         };
-        float occluders = 0, total = 0;
-        float search = std::clamp(view.focal * softness * .183f, 1.5f, .054f * view.w);
-        int searchTaps = taps > 12 ? 10 : 5;
         for (int k = 0; k < searchTaps; ++k) {
-            V d = rotated(disk[k], rotation);
+            V d = rotation[k];
             float r = search * sq(k / float(searchTaps));
             float depthDelta = delta(r * d.x, r * d.y);
             // Reject geometry which cannot cast a shadow onto the receiver.
@@ -258,22 +417,24 @@ struct Shadow : Buffer {
         float radius = std::clamp(softness * total / std::max(1.f, occluders), 1.25f, search * 1.6f);
         float sum = 0, step = radius / std::sqrt(float(taps));
         for (int k = 0; k < taps; ++k) {
-            V d = rotated(disk[k], rotation);
+            V d = rotation[k];
             float r = d.z * step;
             float dz = delta(d.x * r, d.y * r);
             float bias = .76f + r * .021f + (1 - nf) * .7f;
             sum += sat(.5f + (bias - dz) * .91f);
         }
+#endif
         return sum / taps;
     }
 };
 
-inline float occlusion(const Buffer &g, int x, int y, float z, V rel, V normal, V rotation, int count) {
+inline float occlusion(const Buffer &g, int x, int y, float z, V rel, V normal, const Pattern &rotation,
+                       int count) {
     auto &view = g.view;
     float radius = std::min(view.focal * .23f / z, .15f * view.h);
     float sum = 0;
     for (int k = 0; k < count; ++k) {
-        V d = rotated(disk[k], rotation);
+        V d = rotation[k];
         float r = 1.5f + radius * sq((k + .5f) / count);
         int sx = int(x + .5f + d.x * r), sy = int(y + .5f + d.y * r);
         if (unsigned(sx) >= unsigned(view.w) || unsigned(sy) >= unsigned(view.h))

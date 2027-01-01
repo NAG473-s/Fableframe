@@ -87,7 +87,7 @@ struct Lighting {
         bool hair = f.material == Hair, leaf = f.material == Leaf, cloth = f.material == Fabric;
         bool stone = f.material == Stone, leather = f.material == Leather;
         bool near = z < s.focus + 1.61f;
-        V rotation = rotationAt(x, y, s);
+        const auto &rotation = patterns[phaseIndex(x, y, s)];
         int taps = s.quality ? (near ? 25 : 10) : 7;
         float ao = occlusion(camera, x, y, z, rel, n, rotation, s.quality ? (near ? 24 : 12) : 9);
         V indirect = gi.diffuse(x, y, z, n, ao);

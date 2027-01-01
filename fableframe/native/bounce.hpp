@@ -2,7 +2,7 @@
 #pragma once
 #include "raster.hpp"
 #if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
-#include <emmintrin.h>
+#include <immintrin.h>
 #endif
 
 // Secondary rays use a compact hierarchy over nearby surfaces. The primary
@@ -28,6 +28,34 @@ struct Contact {
     int index = -1;
     float distance, u = 0, v = 0;
 };
+
+#if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
+// Index by the direction code and hit mask. The low bits describe the
+// farthest child, which must be pushed first onto a last-in-first-out stack.
+template <int levels> static auto makeOrders() {
+    constexpr int lanes = 1 << levels, masks = 1 << lanes;
+    constexpr int codes = 1 << (lanes - 1);
+    std::array<unsigned, codes * masks> data{};
+    for (int code = 0; code < codes; ++code)
+        for (int visible = 0; visible < masks; ++visible) {
+            unsigned order = 0;
+            for (int i = 0; i < lanes; i++) {
+                int k = 0;
+                for (int j = levels - 1; j >= 0; --j)
+                    k = k * 2 + 1 + (((i >> j) ^ (code >> k)) & 1);
+                k -= lanes - 1;
+                if (visible & (1 << k))
+                    order = (order << levels) | k;
+            }
+            data[masks * code + visible] = order;
+        }
+    return data;
+}
+
+// Keep the table local to this translation unit. Multiple CPU variants can
+// coexist in one process, each with a different number of lanes.
+template <int levels> static const auto childOrders = makeOrders<levels>();
+#endif
 
 class RayScene {
     struct Primitive {
@@ -62,105 +90,211 @@ class RayScene {
     const Triangle *indices;
 
 #if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
-    // Collapse two binary levels. Four boxes can now be tested in a single
-    // SIMD operation on x86, without changing triangle order at shared edges.
-    struct alignas(64) Wide {
-        float lo[3][4]{}, hi[3][4]{};
-        int start[4]{};
-        uint8_t count[4]{}, order[8]{}, active{};
+#ifdef __AVX2__
+    // Test a leaf's triangles with the same Möller–Trumbore arithmetic
+    // and tie order used by Primitive::intersect.
+    struct alignas(32) Packet {
+        struct Triple {
+            __m256 x, y, z;
+            Triple operator-(Triple other) const { return {x - other.x, y - other.y, z - other.z}; }
+            Triple cross(Triple other) const {
+                return {y * other.z - z * other.y, z * other.x - x * other.z,
+                        x * other.y - y * other.x};
+            }
+            __m256 dot(Triple other) const { return x * other.x + y * other.y + z * other.z; }
+            static Triple splat(V v) {
+                return {_mm256_set1_ps(v.x), _mm256_set1_ps(v.y), _mm256_set1_ps(v.z)};
+            }
+        };
+        alignas(32) float a[3][8]{}, b[3][8]{}, c[3][8]{};
+        int id[8]{};
 
-        unsigned hits(__m128 x, __m128 y, __m128 z, __m128 ix, __m128 iy, __m128 iz, float limit,
-                      float *enter) const {
-            auto slabs = [&](int k, __m128 p, __m128 inv, __m128 &near, __m128 &far) {
-                __m128 a = _mm_mul_ps(_mm_sub_ps(_mm_load_ps(lo[k]), p), inv);
-                __m128 b = _mm_mul_ps(_mm_sub_ps(_mm_load_ps(hi[k]), p), inv);
-                near = _mm_max_ps(near, _mm_min_ps(a, b));
-                far = _mm_min_ps(far, _mm_max_ps(a, b));
+        Packet(const Primitive *first, int count) {
+            for (int j = 0; j < count; ++j) {
+                for (int k = 0; k < 3; ++k) {
+                    a[k][j] = component(first[j].a, k);
+                    b[k][j] = component(first[j].b, k);
+                    c[k][j] = component(first[j].c, k);
+                }
+                id[j] = first[j].source;
+            }
+        }
+        void intersect(V origin, V direction, Contact &hit) const {
+            auto load = [](const float (*v)[8]) {
+                return Triple{_mm256_load_ps(v[0]), _mm256_load_ps(v[1]), _mm256_load_ps(v[2])};
             };
-            __m128 near = _mm_set1_ps(.0001f), far = _mm_set1_ps(limit);
+            const auto o = Triple::splat(origin), d = Triple::splat(direction);
+            const auto start = load(a), side = load(b), edge = load(c);
+            const auto m = d.cross(edge);
+            const auto det = side.dot(m);
+            const __m256 zero = _mm256_setzero_ps(), one = _mm256_set1_ps(1);
+            auto valid = _mm256_cmp_ps(_mm256_andnot_ps(_mm256_set1_ps(-0.f), det),
+                                       _mm256_set1_ps(1.e-11f), _CMP_GE_OQ);
+            const auto divisor = _mm256_blendv_ps(one, det, valid);
+            const auto delta = o - start;
+            const auto u = delta.dot(m) / divisor;
+            valid = _mm256_and_ps(valid, _mm256_cmp_ps(u, zero, _CMP_GE_OQ));
+            valid = _mm256_and_ps(valid, _mm256_cmp_ps(u, one, _CMP_LE_OQ));
+            if (!_mm256_movemask_ps(valid))
+                return;
+            const auto q = delta.cross(side);
+            const auto v = d.dot(q) / divisor;
+            valid = _mm256_and_ps(valid, _mm256_cmp_ps(v, zero, _CMP_GE_OQ));
+            valid = _mm256_and_ps(valid, _mm256_cmp_ps(u + v, one, _CMP_LE_OQ));
+            if (!_mm256_movemask_ps(valid))
+                return;
+            const auto t = edge.dot(q) / divisor;
+            valid = _mm256_and_ps(valid, _mm256_cmp_ps(t, _mm256_set1_ps(.00017f), _CMP_GT_OQ));
+            valid = _mm256_and_ps(valid, _mm256_cmp_ps(t, _mm256_set1_ps(hit.distance), _CMP_LT_OQ));
+            unsigned mask = _mm256_movemask_ps(valid);
+            while (mask) {
+                int j = __builtin_ctz(mask);
+                if (t[j] < hit.distance)
+                    hit = {id[j], t[j], u[j], v[j]};
+                mask &= mask - 1;
+            }
+        }
+    };
+    vector<Packet> leaves;
+#endif
+
+    // Pack two binary levels on SSE2 and three on AVX2. Child order is
+    // determined by the original split axes, including exact distance ties.
+#ifdef __AVX2__
+    static constexpr int levels = 3;
+    using Lane = __m256;
+    static Lane splat(float v) { return _mm256_set1_ps(v); }
+    static Lane load(const float *v) { return _mm256_load_ps(v); }
+    static Lane lower(Lane a, Lane b) { return _mm256_min_ps(a, b); }
+    static Lane upper(Lane a, Lane b) { return _mm256_max_ps(a, b); }
+    static unsigned mask(Lane a, Lane b, float *enter) {
+        _mm256_store_ps(enter, a);
+        return _mm256_movemask_ps(_mm256_cmp_ps(a, b, _CMP_LE_OQ));
+    }
+#else
+    static constexpr int levels = 2;
+    using Lane = __m128;
+    static Lane splat(float v) { return _mm_set1_ps(v); }
+    static Lane load(const float *v) { return _mm_load_ps(v); }
+    static Lane lower(Lane a, Lane b) { return _mm_min_ps(a, b); }
+    static Lane upper(Lane a, Lane b) { return _mm_max_ps(a, b); }
+    static unsigned mask(Lane a, Lane b, float *enter) {
+        _mm_store_ps(enter, a);
+        return _mm_movemask_ps(_mm_cmple_ps(a, b));
+    }
+#endif
+    static constexpr int lanes = 1 << levels;
+    static constexpr int masks = 1 << lanes;
+    struct alignas(64) Wide {
+        float lo[3][lanes]{}, hi[3][lanes]{};
+        int address[lanes]{};
+        uint8_t count[lanes]{}, active{}, order[8]{};
+
+        unsigned hits(Lane x, Lane y, Lane z, Lane ix, Lane iy, Lane iz, float limit,
+                      float *enter) const {
+            auto slabs = [&](int k, Lane p, Lane inv, Lane &near, Lane &far) {
+                Lane a = (load(lo[k]) - p) * inv;
+                Lane b = (load(hi[k]) - p) * inv;
+                near = upper(near, lower(a, b));
+                far = lower(far, upper(a, b));
+            };
+            Lane near = splat(.0001f), far = splat(limit);
             slabs(0, x, ix, near, far);
             slabs(1, y, iy, near, far);
             slabs(2, z, iz, near, far);
-            _mm_store_ps(enter, near);
-            return active & _mm_movemask_ps(_mm_cmple_ps(near, far));
+            return active & mask(near, far, enter);
         }
     };
-    static_assert(sizeof(Wide) == 128);
+    static_assert(sizeof(Wide) == 32 * lanes);
     vector<Wide> blocks;
 
     int pack(int root) {
         int base = int(blocks.size());
         blocks.emplace_back();
         Wide row;
-        int splitAxes[3] = {nodes[root].axis};
-        for (int side = 0; side < 2; ++side) {
-            if (nodes[root].length && side)
-                break;
-            int subtree = nodes[root].length ? root : side ? nodes[root].right : root + 1;
-            const auto &branch = nodes[subtree];
-            splitAxes[side + 1] = branch.axis;
-            for (int j = 0; j < (branch.length ? 1 : 2); ++j) {
-                int k = 2 * side + j;
-                int child = branch.length ? subtree : j ? branch.right : subtree + 1;
-                const auto &desc = nodes[child];
-                row.active |= 1 << k;
-                for (int direction = 0; direction < 3; ++direction) {
-                    row.lo[direction][k] = component(desc.bounds.lo, direction);
-                    row.hi[direction][k] = component(desc.bounds.hi, direction);
-                }
-                row.start[k] = desc.length ? desc.start : pack(child);
-                row.count[k] = uint8_t(desc.length);
+        // A zero-based binary heap gives each split a bit in the direction
+        // code. An early leaf takes the first lane of its unused subtree.
+        int splitAxes[lanes - 1]{};
+        auto append = [&](auto &self, int next, int i) -> void {
+            const auto &n = nodes[next];
+            if (i < lanes - 1 && !n.length) {
+                splitAxes[i] = n.axis;
+                self(self, next + 1, 2 * i + 1);
+                self(self, n.right, 2 * i + 2);
+                return;
             }
-        }
-        // Pack far-to-near push order, indexed by the direction octant.
+            while (i < lanes - 1)
+                i = 2 * i + 1;
+            int k = i - (lanes - 1);
+            row.active |= 1 << k;
+            for (int d = 0; d < 3; d++) {
+                row.lo[d][k] = component(n.bounds.lo, d);
+                row.hi[d][k] = component(n.bounds.hi, d);
+            }
+            row.count[k] = uint8_t(n.length);
+            if (!n.length) {
+                row.address[k] = pack(next);
+            } else {
+#ifdef __AVX2__
+                row.address[k] = int(leaves.size());
+                leaves.emplace_back(triangles.data() + n.start, n.length);
+#else
+                row.address[k] = n.start;
+#endif
+            }
+        };
+        append(append, root, 0);
         for (int octant = 0; octant < 8; ++octant) {
-            auto reverse = [&](int i) { return (octant >> splitAxes[i]) & 1; };
-            int a = 2 * reverse(0), b = 2 - a;
-            int i = a + reverse(1 + a / 2), j = b + reverse(1 + b / 2);
-            row.order[octant] = uint8_t((i << 6) | ((i ^ 1) << 4) | (j << 2) | (j ^ 1));
+            int code = 0;
+            for (int i = 0; i < lanes - 1; ++i)
+                code |= ((octant >> splitAxes[i]) & 1) << i;
+            row.order[octant] = code;
         }
         blocks[base] = row;
         return base;
     }
 
     bool traceWide(V p, V dir, V inv, Contact &hit) const {
-        __m128 x = _mm_set1_ps(p.x), y = _mm_set1_ps(p.y), z = _mm_set1_ps(p.z);
-        __m128 ix = _mm_set1_ps(inv.x), iy = _mm_set1_ps(inv.y), iz = _mm_set1_ps(inv.z);
+        Lane x = splat(p.x), y = splat(p.y), z = splat(p.z);
+        Lane ix = splat(inv.x), iy = splat(inv.y), iz = splat(inv.z);
         int octant = (dir.x < 0 ? 1 : 0) | (dir.y < 0 ? 2 : 0) | (dir.z < 0 ? 4 : 0);
         struct Entry {
-            int start, count;
+            int address, count;
             float near;
         };
-        // split() bounds the tree to at most 42 midpoint levels plus
-        // 31 balanced levels. The stack holds three pending siblings per
-        // pair of levels, plus the active node.
-        Entry stack[128];
+        // At most 42 midpoint plus 31 balanced splits. Each packed level
+        // leaves at most lanes-1 siblings pending.
+        Entry stack[1 + (lanes - 1) * ((73 + levels - 1) / levels)];
         stack[0] = {0, 0, 0};
         int n = 1;
+        const auto &orders = childOrders<levels>;
         while (n) {
             auto item = stack[--n];
             if (item.near > hit.distance)
                 continue;
             if (item.count) {
-                for (int i = item.start; i < item.start + item.count; ++i)
+#ifdef __AVX2__
+                leaves[item.address].intersect(p, dir, hit);
+#else
+                for (int i = item.address; i < item.address + item.count; ++i)
                     triangles[i].intersect(p, dir, hit);
+#endif
                 continue;
             }
-            const auto &node = blocks[item.start];
-            alignas(16) float near[4];
-            unsigned mask = node.hits(x, y, z, ix, iy, iz, hit.distance, near);
-            if (!mask)
+            const auto &node = blocks[item.address];
+            alignas(32) float near[lanes];
+            unsigned visible = node.hits(x, y, z, ix, iy, iz, hit.distance, near);
+            if (!visible)
                 continue;
-            unsigned order = node.order[octant];
-            if ((mask & (mask - 1)) == 0) {
-                int k = __builtin_ctz(mask);
-                stack[n++] = {node.start[k], node.count[k], near[k]};
+            if ((visible & (visible - 1)) == 0) {
+                int k = __builtin_ctz(visible);
+                stack[n++] = {node.address[k], node.count[k], near[k]};
                 continue;
             }
-            for (int j = 0; j < 4; ++j, order >>= 2) {
-                int k = order & 3;
-                stack[n] = {node.start[k], node.count[k], near[k]};
-                n += (mask >> k) & 1;
+            unsigned order = orders[masks * node.order[octant] + visible];
+            for (int j = __builtin_popcount(visible); j; --j, order >>= levels) {
+                int k = order & (lanes - 1);
+                stack[n++] = {node.address[k], node.count[k], near[k]};
             }
         }
         return hit.index >= 0;
@@ -219,14 +353,24 @@ class RayScene {
             nodes.reserve(triangles.size() / 2);
             split(0, int(triangles.size()), 0);
 #if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
-            blocks.reserve(nodes.size() / 3);
+            blocks.reserve(nodes.size() / (lanes - 1) + 1);
+#ifdef __AVX2__
+            leaves.reserve((nodes.size() + 1) / 2);
+#endif
             pack(0);
+#ifdef __AVX2__
+            vector<Primitive>().swap(triangles);
+#endif
             vector<Node>().swap(nodes);
 #endif
         }
     }
     bool trace(V p, V dir, Contact &hit) const {
+#if defined(__SSE2__) && !defined(FABLEFRAME_SCALAR)
+        if (blocks.empty())
+#else
         if (triangles.empty())
+#endif
             return false;
         auto inverse = [](float d) { return std::abs(d) < 1e-10f ? std::copysign(1e10f, d) : 1.f / d; };
         V inv{inverse(dir.x), inverse(dir.y), inverse(dir.z)};
