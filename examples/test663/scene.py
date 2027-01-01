@@ -22,16 +22,23 @@ SEED = 663
 
 def outdoor(heal=0):
     return Lighting(
-        key=(-0.69, -0.85, 0.49),
+        key=(-0.53, -0.931, 0.55),
         sun=(0.85, 0.59, 0.395),
-        key_color=(1.61 - 0.85 * heal, 1.05 + heal, 0.73 + 0.40 * heal),
+        key_color=(1.45 - 0.36 * heal, 1.10 + 0.34 * heal, 0.834 + 0.16 * heal),
         sun_color=(4.8, 2.52 + heal, 0.84),
         sky=(0.12, 0.53, 0.9),
         haze=(0.64, 0.72, 0.95),
         fog=0.017,
         exposure=0.67 + 0.10 * heal,
         bloom=0.58,
-        ambient=0.64,
+        ambient=0.886,
+        key_radius=0.384,
+        sun_radius=0.053,
+        subsurface=0.0059,
+        bounce=1.14,
+        clouds=0.82,
+        mist=0.009,
+        vignette=0.127,
     )
 
 

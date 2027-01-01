@@ -19,7 +19,7 @@ Vec = tuple[float, float, float]
 
 
 class _Settings(Structure):
-    _fields_ = [("values", c_float * 32), ("output", c_int * 4)]
+    _fields_ = [("values", c_float * 48), ("output", c_int * 6)]
 
 
 @lru_cache(maxsize=1)
@@ -38,10 +38,30 @@ def _load():
             out = Path(tmp) / lib.name
             subprocess.run([compiler, *flags, str(sources[0]), "-o", str(out)], check=True)
             out.replace(lib)
-    fn = CDLL(str(lib)).render_frame
+    compiled = CDLL(str(lib))
+    fn = compiled.render_frame
     fn.argtypes = [POINTER(_Settings), c_void_p, c_int, c_void_p, c_int, c_void_p]
     fn.restype = c_int
-    return fn
+    finish = compiled.develop_film
+    finish.argtypes = [c_void_p, c_void_p, c_int]
+    finish.restype = None
+    return compiled
+
+
+def develop(pixels):
+    """Apply the same tone curve after exposure integration across the shutter."""
+    linear = np.ascontiguousarray(pixels, dtype=np.float32)
+    if (
+        linear.ndim != 3
+        or linear.shape[2] != 3
+        or not 1 <= linear.size <= 108000000
+        or not np.isfinite(linear).all()
+    ):
+        raise ValueError("Expected finite linear RGB")
+    h, w, _ = linear.shape
+    out = np.empty_like(linear, dtype=np.uint8)
+    _load().develop_film(linear.ctypes.data, out.ctypes.data, w * h)
+    return Image.fromarray(out)
 
 
 def unit(v):
@@ -73,11 +93,36 @@ class Lighting:
     fog: float = 0.045
     bloom: float = 0.34
     ambient: float = 1.0
+    # Apparent source radii are tangents of the half angle. Distances use metres.
+    key_radius: float = 0.235
+    sun_radius: float = 0.029
+    subsurface: float = 0.008
+    point: Vec = (0, 0, 0)
+    point_color: Vec = (0, 0, 0)
+    point_radius: float = 0.20
+    mist: float = 0.0
+    vignette: float = 0.175
+    clouds: float = 0.0
+    bounce: float = 1.0
 
 
-def render(mesh, camera: Camera, lighting: Lighting, size=(720, 1280), ss=1, quality=True):
-    """Render a mesh at the requested size with ss x ss subpixel sampling."""
+def render(
+    mesh,
+    camera: Camera,
+    lighting: Lighting,
+    size=(720, 1280),
+    ss=1,
+    quality=True,
+    *,
+    indirect=0,
+    jitter=(0, 0),
+    linear=False,
+):
+    """Render an sRGB image or an exposed linear float32 frame for shutter integration."""
     w, h = size
+    if not all(isinstance(v, (int, np.integer)) for v in (w, h, ss, indirect)):
+        raise ValueError("Frame dimensions and sample counts must be integers")
+    w, h, ss, indirect = map(int, (w, h, ss, indirect))
     c = camera
     distance = math.dist(c.eye, c.target)
     focus = distance if c.focus is None else c.focus
@@ -98,23 +143,55 @@ def render(mesh, camera: Camera, lighting: Lighting, size=(720, 1280), ss=1, qua
         lighting.bloom,
         math.radians(c.roll),
         lighting.ambient,
+        lighting.key_radius,
+        lighting.sun_radius,
+        lighting.subsurface,
+        *lighting.point,
+        *lighting.point_color,
+        lighting.point_radius,
+        lighting.mist,
+        lighting.vignette,
+        lighting.clouds,
+        lighting.bounce,
+        *jitter,
     ]
     if (
-        len(params) != 32
+        len(params) != 48
         or not all(map(math.isfinite, params))
-        or min(distance, c.lens, c.fstop, focus) <= 0
+        or min(distance, c.lens, c.fstop, focus, lighting.point_radius) <= 0
+        or min(
+            lighting.key_radius,
+            lighting.sun_radius,
+            lighting.subsurface,
+            lighting.exposure,
+            lighting.fog,
+            lighting.bloom,
+            lighting.ambient,
+            lighting.mist,
+            lighting.bounce,
+            lighting.vignette,
+        )
+        < 0
+        or not 0 <= lighting.clouds <= 1
+        or max(map(abs, jitter)) > 0.5
+        or not 0 <= indirect <= 128
     ):
         raise ValueError("Invalid camera or light configuration")
     if min(w, h, ss) < 1 or w * h * ss * ss > 36_000_000:
         raise ValueError("Frame must contain 1 to 36 million samples")
-    cfg = _Settings((c_float * 32)(*params), (c_int * 4)(w, h, ss, int(quality)))
+    cfg = _Settings((c_float * 48)(*params), (c_int * 6)(w, h, ss, int(quality), indirect, int(linear)))
     v = np.ascontiguousarray(mesh.vertices, dtype=np.float32)
-    f = np.ascontiguousarray(mesh.faces, dtype=np.int32)
+    src = np.asarray(mesh.faces)
+    if src.size and (src.dtype.kind not in "iu" or src.max() >= len(v) or src.min() < 0):
+        raise ValueError("Invalid triangle indices")
+    f = np.ascontiguousarray(src, dtype=np.int32)
     if v.ndim != 2 or v.shape[1] != 12 or f.ndim != 2 or f.shape[1] != 3:
         raise ValueError("Expected 12 floats per vertex and triangle indices")
-    if (f.size and (f.max() >= len(v) or f.min() < 0)) or not np.isfinite(v).all():
+    if not np.isfinite(v).all():
         raise ValueError("Invalid triangle mesh")
-    pixels = np.empty((h, w, 3), dtype=np.uint8)
-    if _load()(byref(cfg), v.ctypes.data, len(v), f.ctypes.data, len(f), pixels.ctypes.data):
+    pixels = np.empty((h, w, 3), dtype=np.float32 if linear else np.uint8)
+    if _load().render_frame(
+        byref(cfg), v.ctypes.data, len(v), f.ctypes.data, len(f), pixels.ctypes.data
+    ):
         raise RuntimeError("Renderer failed to allocate frame")
-    return Image.fromarray(pixels)
+    return pixels if linear else Image.fromarray(pixels)

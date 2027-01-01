@@ -3,7 +3,7 @@
 
 from .biped import Anatomy, human_skeleton
 from .geometry import Material, Mesh, merge
-from .renderer import Camera, Lighting, render
+from .renderer import Camera, Lighting, develop, render
 from .skeleton import Joint, Pose, Skeleton, Skin
 
 __all__ = [
@@ -16,6 +16,7 @@ __all__ = [
     "Pose",
     "Skeleton",
     "Skin",
+    "develop",
     "human_skeleton",
     "merge",
     "render",

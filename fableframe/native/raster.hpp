@@ -4,7 +4,7 @@
 
 // Shadow maps and the main camera share the same clipping and coverage rules.
 struct Surface {
-    V normal, color;
+    V normal, color, tangent;
     float u, v;
     int material;
 };
@@ -13,6 +13,7 @@ struct Buffer {
     View view;
     vector<float> depth;
     vector<Surface> surface;
+    vector<V> emission;
     bool ortho;
     Buffer(View v, bool shadow)
         : view(v), depth(v.w * v.h, farPlane), surface(shadow ? 0 : v.w * v.h), ortho(shadow) {}
@@ -33,6 +34,14 @@ struct Buffer {
         if (x0 > x1 || y0 > y1)
             return;
         V e = q - p, f = r - p;
+        V tangent;
+        // The anisotropic lobe follows increasing V on the actual curved lock.
+        if (!shadow && int(a.material) == Hair) {
+            V t = (c.position - a.position) * (b.u - a.u) - (b.position - a.position) * (c.u - a.u);
+            if ((b.u - a.u) * (c.v - a.v) < (b.v - a.v) * (c.u - a.u))
+                t = -t;
+            tangent = unit(view.right * t.x + view.down * t.y + view.forward * t.z);
+        }
         float area = e.x * f.y - e.y * f.x;
         if (std::abs(area) < 1e-8f)
             return;
@@ -73,13 +82,30 @@ struct Buffer {
                     float z = 1 / (wa + wb + wc);
                     if (z >= depth[i])
                         continue;
+                    if (int(a.material) == Energy) {
+                        // For additive surfaces shared edges must be rasterized once.
+                        auto ownsEdge = [&](float weight, V from, V to) {
+                            if (weight * z > 1.e-6f)
+                                return true;
+                            if (weight * z < -1.e-6f)
+                                return false;
+                            if (area < 0)
+                                std::swap(from, to);
+                            return from.y < to.y || (from.y == to.y && from.x > to.x);
+                        };
+                        if (ownsEdge(wa, q, r) && ownsEdge(wb, r, p) && ownsEdge(wc, p, q))
+                            emission[i] += (a.color * wa + b.color * wb + c.color * wc) * z;
+                        continue;
+                    }
                     depth[i] = z;
                     wa *= z;
                     wb *= z;
                     wc *= z;
                     surface[i] = {a.normal * wa + b.normal * wb + c.normal * wc,
                                   a.color * wa + b.color * wb + c.color * wc,
-                                  a.u * wa + b.u * wb + c.u * wc, a.v * wa + b.v * wb + c.v * wc,
+                                  tangent,
+                                  a.u * wa + b.u * wb + c.u * wc,
+                                  a.v * wa + b.v * wb + c.v * wc,
                                   int(a.material)};
                 }
             }
@@ -91,11 +117,19 @@ struct Buffer {
         for (auto &v : local)
             v.position = view.toCamera(v.position);
         constexpr float near = .025f;
-        for (int i = 0; i < nt; ++i) {
-            Triangle t = indices[i];
+        vector<int> additive;
+        for (int i = 0; i < nt + int(additive.size()); ++i) {
+            if (i == nt)
+                emission.resize(depth.size());
+            Triangle t = indices[i < nt ? i : additive[i - nt]];
             const Vertex &a = local[t.a], &b = local[t.b], &c = local[t.c];
-            if (shadow && (int(a.material) == 6 || int(a.material) == 7))
+            int mat = int(a.material);
+            if (shadow && (mat == Glow || mat == Unlit || mat == Energy))
                 continue;
+            if (!shadow && mat == Energy && i < nt) {
+                additive.push_back(i);
+                continue;
+            }
             if (std::min({a.position.z, b.position.z, c.position.z}) >= near) {
                 triangle<shadow>(a, b, c);
             } else if (std::max({a.position.z, b.position.z, c.position.z}) >= near) {
@@ -116,56 +150,99 @@ struct Buffer {
     }
 };
 
-inline std::array<V, 32> spiral() {
-    std::array<V, 32> points;
-    for (int i = 0; i < 32; ++i) {
-        float angle = i * 2.39996323f;
-        points[i] = {std::cos(angle), std::sin(angle), std::sqrt(i + .5f)};
+inline std::array<V, 64> spiral() {
+    std::array<V, 64> points;
+    for (int i = 0; i < 64; ++i) {
+        float a = i * 2.39996323f;
+        points[i] = {std::cos(a), std::sin(a), std::sqrt(i + .5f)};
     }
     return points;
 }
 const auto disk = spiral();
 
+// Interleaved gradient noise decorrelates neighboring pixels without the grid
+// visible when the image width and a short sample sequence share a divisor.
+inline float phase(int x, int y, float dx = 0, float dy = 0) {
+    auto fract = [](float v) { return v - std::floor(v); };
+    return fract(52.982f * fract((x + dx) * .06711056f + (y + dy) * .00583715f));
+}
+inline V rotationAt(int x, int y, const Settings &s) {
+    return disk[int(phase(x, y, s.jitterX * 7, s.jitterY * 11) * 64)];
+}
+
+inline V rotated(V v, V d) {
+    return {v.x * d.x - v.y * d.y, v.x * d.y + v.y * d.x, v.z};
+}
+
+// Two-scale blocker search for contact-hardening area shadows. Receiver-plane
+// correction accounts for the change in depth along a sloping lit surface.
 struct Shadow : Buffer {
-    Shadow(V center, V light, int size, float span)
-        : Buffer(View(center + light * 50.f, center, size, size, size / span), true) {}
-    float visibility(V pos, V normal, int count) const {
-        V q = view.project(view.toCamera(pos + normal * (1.6f / view.focal)), true);
-        float radius = std::clamp(.015f * view.focal, 1.3f, 9.f);
-        float slope = 1 - sat(-dot(normal, view.forward));
-        float inv = radius / std::sqrt(float(count)), sum = 0;
-        for (int k = 0; k < count; ++k) {
-            V d = disk[k];
-            float r = d.z * inv;
-            int x = int(q.x + d.x * r + .5f), y = int(q.y + d.y * r + .5f);
-            if (x < 0 || y < 0 || x >= view.w || y >= view.h) {
-                sum += 1;
-                continue;
+    float softness;
+    Shadow(V center, V light, int size, float span, float radius)
+        : Buffer(View(center + light * 50.f, center, size, size, size / span), true), softness(radius) {
+    }
+    inline float sample(int x, int y) const {
+        return unsigned(x) < unsigned(view.w) && unsigned(y) < unsigned(view.h) ? depth[y * view.w + x]
+                                                                                : farPlane;
+    }
+    float quick(V p) const {
+        V q = view.project(view.toCamera(p), true);
+        return (sample(int(q.x + .5f), int(q.y + .5f)) + .004f) >= q.z;
+    }
+    float visibility(V pos, V normal, V rotation, int taps) const {
+        float nf = std::max(.14f, -dot(normal, view.forward));
+        V q = view.project(view.toCamera(pos + normal * (.93f / view.focal)), true);
+        if (q.x < 0 || q.y < 0 || q.x >= view.w || q.y >= view.h)
+            return 1;
+        V slope{dot(normal, view.right) / nf, dot(normal, view.down) / nf, 0};
+        auto delta = [&](float x, float y) {
+            int sx = int(q.x + x + .5f), sy = int(q.y + y + .5f);
+            float dz = (q.z - sample(sx, sy)) * view.focal;
+            float correction = (sx - q.x) * slope.x + (sy - q.y) * slope.y;
+            return dz + std::clamp(correction, -10.f, 10.f);
+        };
+        float occluders = 0, total = 0;
+        float search = std::clamp(view.focal * softness * .183f, 1.5f, .054f * view.w);
+        int searchTaps = taps > 12 ? 10 : 5;
+        for (int k = 0; k < searchTaps; ++k) {
+            V d = rotated(disk[k], rotation);
+            float r = search * sq(k / float(searchTaps));
+            float depthDelta = delta(r * d.x, r * d.y);
+            // Reject geometry which cannot cast a shadow onto the receiver.
+            if (depthDelta > 1.3f && r < softness * depthDelta + 2) {
+                total += std::min(depthDelta, .54f * view.focal);
+                occluders += 1;
             }
-            float dz = q.z - depth[y * view.w + x];
-            sum += sat(1.3f + slope * r * 1.35f - dz * view.focal * .72f);
         }
-        return sum / count;
+        float radius = std::clamp(softness * total / std::max(1.f, occluders), 1.25f, search * 1.6f);
+        float sum = 0, step = radius / std::sqrt(float(taps));
+        for (int k = 0; k < taps; ++k) {
+            V d = rotated(disk[k], rotation);
+            float r = d.z * step;
+            float dz = delta(d.x * r, d.y * r);
+            float bias = .76f + r * .021f + (1 - nf) * .7f;
+            sum += sat(.5f + (bias - dz) * .91f);
+        }
+        return sum / taps;
     }
 };
 
-// Hemisphere visibility from nearby depth samples, attenuated in world units.
-inline float occlusion(const Buffer &g, int x, int y, float z, V rel, V normal, int count) {
+inline float occlusion(const Buffer &g, int x, int y, float z, V rel, V normal, V rotation, int count) {
     auto &view = g.view;
-    float radius = std::min(view.focal * .25f / z, .13f * view.h);
+    float radius = std::min(view.focal * .23f / z, .15f * view.h);
     float sum = 0;
     for (int k = 0; k < count; ++k) {
-        V d = disk[k];
-        float r = 2 + radius * sq((k + .5f) / count);
+        V d = rotated(disk[k], rotation);
+        float r = 1.5f + radius * sq((k + .5f) / count);
         int sx = int(x + .5f + d.x * r), sy = int(y + .5f + d.y * r);
-        if (sx < 0 || sy < 0 || sx >= view.w || sy >= view.h)
+        if (unsigned(sx) >= unsigned(view.w) || unsigned(sy) >= unsigned(view.h))
             continue;
         float dep = g.depth[sy * view.w + sx];
-        if (std::abs(dep - z) > .36f)
+        if (std::abs(dep - z) > .32f)
             continue;
         V delta = view.ray(sx, sy) * dep - rel;
         float len = length(delta);
-        sum += sat(dot(delta, normal) / (len + 1.e-5f) - .055f) * sat(1.f - 2.8f * len);
+        sum += sat(dot(delta, normal) / (len + 1.e-5f) - .051f) * sat(1 - 3.13f * len);
     }
-    return std::exp(-2.75f * sum / count);
+    return std::exp(-2.87f * sum / count);
 }

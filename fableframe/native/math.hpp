@@ -60,6 +60,43 @@ inline float luma(V c) {
     return dot(c, {.24f, .68f, .08f});
 }
 
+enum Material {
+    Matte = 0,
+    Skin,
+    Metal,
+    Hair,
+    Eye,
+    Fabric,
+    Glow,
+    Unlit,
+    Gem,
+    Leather,
+    Stone,
+    Leaf,
+    Energy
+};
+
+inline float noise(float x, float y) {
+    int a = std::floor(x), b = std::floor(y);
+    auto hash = [](int i, int j) { return random01(147163u * i + 257981u * j); };
+    float u = smooth(0, 1, x - a), v = smooth(0, 1, y - b);
+    float lo = hash(a, b) * (1 - u) + hash(a + 1, b) * u;
+    return lo * (1 - v) + v * (hash(a, b + 1) * (1 - u) + hash(a + 1, b + 1) * u);
+}
+
+inline float pow5(float t) {
+    return sq(sq(t)) * t;
+}
+inline V face(V n, V toward) {
+    return dot(n, toward) < 0 ? -n : n;
+}
+inline V minimum(V a, V b) {
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+}
+inline V maximum(V a, V b) {
+    return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+}
+
 struct Vertex {
     V position, normal, color;
     float u, v, material;
@@ -70,15 +107,18 @@ struct Triangle {
 struct Settings {
     V eye, target, key, sun, sky, haze, keyColor, sunColor;
     float lens, focus, fstop, exposure, fog, bloom, roll, ambient;
-    int width, height, samples, quality;
+    float keyRadius, sunRadius, scatter;
+    V point, pointColor;
+    float pointRadius, mist, vignette, clouds, bounce, jitterX, jitterY;
+    int width, height, samples, quality, indirect, linear;
 };
 static_assert(sizeof(Vertex) == 12 * sizeof(float));
-static_assert(sizeof(Settings) == 36 * sizeof(float));
+static_assert(sizeof(Settings) == 54 * sizeof(float));
 
 struct View {
     V eye, forward, right, down;
     int w, h;
-    float focal;
+    float focal, shiftX = 0, shiftY = 0;
     View(V pos, V aim, int w, int h, float focal, float roll = 0)
         : eye(pos), forward(unit(aim - pos)), w(w), h(h), focal(focal) {
         V axis = std::abs(forward.z) > .9999f ? V{0, 1, 0} : V{0, 0, 1};
@@ -87,7 +127,8 @@ struct View {
         down = cross(forward, right);
     }
     V ray(float x, float y) const {
-        return forward + (right * (x + .5f - w * .5f) + down * (y + .5f - h * .5f)) / focal;
+        return forward +
+               (right * (x + .5f + shiftX - w * .5f) + down * (y + .5f + shiftY - h * .5f)) / focal;
     }
     V toCamera(V p) const {
         V d = p - eye;
@@ -95,6 +136,6 @@ struct View {
     }
     V project(V v, bool ortho) const {
         float s = ortho ? focal : focal / v.z;
-        return {v.x * s + .5f * (w - 1), v.y * s + .5f * (h - 1), v.z};
+        return {v.x * s + .5f * (w - 1) - shiftX, v.y * s + .5f * (h - 1) - shiftY, v.z};
     }
 };

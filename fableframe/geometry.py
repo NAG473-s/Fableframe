@@ -20,6 +20,7 @@ class Material(IntEnum):
     LEATHER = 9
     STONE = 10
     LEAF = 11
+    ENERGY = 12
 
 
 @lru_cache(maxsize=512)

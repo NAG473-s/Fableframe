@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-#include "light.hpp"
+#include "optics.hpp"
+#include <cstring>
 #include <exception>
 
 // Gather samples over a lens disk. Focused geometry occludes the far field.
@@ -12,8 +13,9 @@ static V defocus(const vector<V> &image, const vector<float> &radius, int x, int
     float sum = 1;
     V acc = image[i];
     float step = r / std::sqrt(float(taps));
+    V angle = disk[int(phase(x, y, g.view.shiftX * 8, g.view.shiftY * 4) * 64)];
     for (int k = 0; k < taps; ++k) {
-        V d = disk[k];
+        V d = rotated(disk[k], angle);
         float off = d.z * step;
         int sx = std::clamp(int(x + d.x * off + .5f), 0, w - 1);
         int sy = std::clamp(int(y + d.y * off + .5f), 0, h - 1);
@@ -46,12 +48,6 @@ static void blur(vector<V> &pixels, int w, int h, int radius) {
     }
 }
 
-static uint8_t film(float linear, float dither) {
-    float x = std::max(0.f, linear);
-    float y = (x * (2.51f * x + .03f)) / (x * (2.43f * x + .59f) + .14f);
-    return uint8_t(std::clamp(std::sqrt(y) * 252.f + 3.f + dither, 0.f, 255.f));
-}
-
 static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, uint8_t *rgb) {
     int ss = s.samples, w = s.width, h = s.height;
     vector<float> radius(hdr.size());
@@ -63,7 +59,7 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
     vector<V> src = hdr;
     if (s.quality) {
         vector<V> soft = hdr;
-        blur(soft, g.view.w, g.view.h, std::max(1, g.view.h / 460));
+        blur(soft, g.view.w, g.view.h, std::max(1, g.view.h / 515));
 #pragma omp parallel for
         for (int i = 0; i < int(radius.size()); ++i)
             src[i] = mix(hdr[i], soft[i], smooth(2.f, 6.f, radius[i]));
@@ -75,7 +71,7 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
             V pixel;
             for (int dy = 0; dy < ss; ++dy)
                 for (int dx = 0; dx < ss; ++dx)
-                    pixel += defocus(src, radius, x * ss + dx, y * ss + dy, g, s.quality ? 32 : 12);
+                    pixel += defocus(src, radius, x * ss + dx, y * ss + dy, g, s.quality ? 48 : 12);
             pixel = pixel * (s.exposure / (ss * ss));
             image[y * w + x] = pixel;
             bright[y * w + x] = pixel * sat((luma(pixel) - .7f) * .85f);
@@ -89,13 +85,17 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             int i = y * w + x;
-            float vignette = 1 - .26f * (sq(x * 2.f / w - 1) + sq(y * 2.f / h - 1));
-            V c = (image[i] + bright[i] * s.bloom) * vignette;
-            float grain = random01(i) - .5f;
-            rgb[3 * i] = film(c.x, grain);
-            rgb[3 * i + 1] = film(c.y, grain);
-            rgb[3 * i + 2] = film(c.z, grain);
+            float vignette = 1 - s.vignette * (sq(x * 2.f / w - 1) + sq(y * 2.f / h - 1));
+            image[i] = (image[i] + bright[i] * s.bloom) * std::max(0.f, vignette);
         }
+    if (s.linear)
+        std::memcpy(rgb, image.data(), image.size() * sizeof(V));
+    else
+        finish_frame(image.data(), rgb, w * h);
+}
+
+extern "C" void develop_film(const V *pixels, uint8_t *result, int count) {
+    finish_frame(pixels, result, count);
 }
 
 extern "C" int render_frame(const Settings *settings, const Vertex *vertices, int nv,
@@ -105,9 +105,12 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
         int w = s.width * s.samples, h = s.height * s.samples;
         float focal = std::max(w, h) * s.lens / 36;
         Buffer camera(View(s.eye, s.target, w, h, focal, s.roll), false);
-        int size = s.quality ? 1440 : 896;
-        float span = std::max(2.5f, 1.6f * s.focus * 36 / s.lens);
-        Shadow key(s.target, s.key, size, span), sun(s.target, s.sun, size, span);
+        camera.view.shiftX = s.jitterX * s.samples;
+        camera.view.shiftY = s.jitterY * s.samples;
+        int size = s.quality ? std::clamp(std::max(w, h) * 5 / 4, 1792, 3072) : 896;
+        float span = std::max(1.65f, 1.34f * s.focus * 36 / s.lens);
+        Shadow key(s.target, s.key, size, span, s.keyRadius),
+            sun(s.target, s.sun, size, span, s.sunRadius);
 #pragma omp parallel sections
         {
 #pragma omp section
@@ -117,12 +120,21 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
 #pragma omp section
             sun.draw<true>(vertices, nv, indices, nt);
         }
-        Lighting light{s, key, sun, camera};
-        vector<V> hdr(w * h);
+        Bounce gi(s, key, sun, camera, vertices, indices, nt);
+        Lighting light{s, key, sun, camera, gi};
+        vector<V> hdr(w * h), gloss(w * h);
 #pragma omp parallel for schedule(dynamic, 8)
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
-                hdr[y * w + x] = light.shade(x, y);
+                hdr[y * w + x] = light.shade(x, y, gloss[y * w + x]);
+        scatterSkin(hdr, camera, s);
+        atmosphere(hdr, camera, sun, s);
+#pragma omp parallel for
+        for (int i = 0; i < w * h; ++i) {
+            hdr[i] += gloss[i];
+            if (!camera.emission.empty())
+                hdr[i] += camera.emission[i];
+        }
         develop(hdr, camera, s, rgb);
         return 0;
     } catch (const std::exception &) {

@@ -1,113 +1,204 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
-#include "raster.hpp"
+#include "bounce.hpp"
 
 inline V sky(V d, const Settings &s) {
     float sun = sat(dot(d, s.sun));
-    return mix(s.haze, s.sky, smooth(-.18f, .48f, d.z)) +
-           s.sunColor * (.24f * std::pow(sun, 16.f) + 3.f * std::pow(sun, 512.f));
+    V background = mix(s.haze, s.sky, smooth(-.11f, .555f, d.z));
+    if (s.clouds > 0) {
+        float inv = 1.f / std::max(.08f, d.z + .37f);
+        float x = d.x * inv * 4.3f + 17, y = d.y * inv * 6.4f + 5;
+        float density = noise(x, y) + .48f * noise(2.31f * x, 2.51f * y) + .195f * noise(6 * x, 7 * y);
+        V cloud = mix({1.09f, 1.07f, 1.3f}, {2.9f, 2.59f, 2.22f}, smooth(.79f, 1.24f, density));
+        background = mix(background, cloud, smooth(.798f, 1.19f, density) * s.clouds);
+    }
+    return background + s.sunColor * (.268f * std::pow(sun, 15.f) + 7.32f * std::pow(sun, 607.f));
 }
 
-// Parametric iris in local gaze coordinates. The glints stay on the cornea.
-inline V eye(float x, float y, V iris, float light) {
+inline V iris(float x, float y, V pigment, V light, float visibility) {
     float r = std::sqrt(x * x + y * y), a = std::atan2(y, x);
-    float fibers = .5f + .25f * std::sin(47 * a + 7 * r) + .25f * std::sin(93 * a - 9 * r);
-    V c = iris * (.45f + .56f * fibers) * (.38f + 1.6f * sat(.35f - y));
-    c += V{.8f, .34f, .07f} * (sat(1 - std::abs(r - .67f) * 6.f) * .36f * fibers);
-    c = mix(c, {.012f, .008f, .026f}, smooth(.79f, .99f, r));
-    c = mix({.005f, .004f, .016f}, c, smooth(.53f, .62f, r));
-    c = mix(c, {1.f, .94f, .87f}, smooth(.975f, 1.025f, r)) * light;
-    c += V{.11f, .19f, .32f} * (smooth(.0f, .65f, y) * sat(1 - r));
-    c += white * (2.f * smooth(.031f, .02f, sq(x + .28f) + sq(y - .38f)) +
-                  1.4f * smooth(.008f, .005f, sq(x - .08f) + sq(y - .53f)));
+    float threads = noise(19.2f * a + .31f * std::sin(12 * r), r * 3.1f);
+    float striae = noise(39.1f * a + 1.2f * threads, 2 * r);
+    float fibers = .47f + .58f * threads + .39f * striae;
+    float caustic = .17f + 1.45f * sat(.423f - .95f * y);
+    V c = pigment * (caustic * fibers);
+    c += V{.55f, .342f, .118f} *
+         (sat(1 - std::abs(r - .666f + .023f * threads) * 6.8f) * .535f * fibers * caustic);
+    c = mix(c, {.009f, .008f, .016f}, smooth(.799f, .978f, r));
+    c = mix({.004f, .003f, .0095f}, c, smooth(.534f, .614f, r + .057f * striae));
+    float edge = smooth(1.13f, 2.26f, r);
+    V sclera = mix({.867f, .85f, .827f}, {.79f, .489f, .369f}, edge);
+    c = mix(c, sclera, smooth(.969f, 1.04f, r));
+    float lid = smooth(.03f, 1.369f, y);
+    c = c * light * mix(white, {.475f, .415f, .492f}, lid);
+    // The cornea reflects the sky, a soft rectangular key and a smaller rim source.
+    float falloff = sat(1 - r * .72f);
+    c += V{.118f, .217f, .337f} * (smooth(-.02f, .627f, y) * falloff * .612f);
+    float box = sq(sq((x + .313f) / .151f)) + sq(sq((y - .344f + x * .095f) / .132f));
+    float glint = 2.2f * smooth(1.7f, .28f, box) + .49f * smooth(16, .73f, box);
+    glint += 1.36f * smooth(.0052f, .0009f, sq(x + .044f) + sq(y - .49f));
+    glint += .628f * smooth(.0049f, .0006f, sq(x - .64f) + sq(y + .25f));
+    c += V{.98f, 1.f, 1.2f} * (glint * (.48f + .52f * visibility));
     return c;
 }
 
-inline float noise(float x, float y) {
-    int a = std::floor(x), b = std::floor(y);
-    auto hash = [](int i, int j) { return random01(147163u * i + 257981u * j); };
-    float u = smooth(0, 1, x - a), v = smooth(0, 1, y - b);
-    float lo = hash(a, b) * (1 - u) + hash(a + 1, b) * u;
-    return lo * (1 - v) + v * (hash(a, b + 1) * (1 - u) + hash(a + 1, b + 1) * u);
+inline float ggx(float nh, float nv, float nl, float alpha) {
+    if (nl <= 0 || nh <= 0)
+        return 0;
+    float a2 = alpha * alpha;
+    float d = a2 / (pi * sq(nh * nh * (a2 - 1) + 1));
+    float visL = nv * std::sqrt(nl * nl * (1 - a2) + a2);
+    float visV = nl * std::sqrt(nv * nv * (1 - a2) + a2);
+    return .5f * d * nl / (visL + visV + .00001f);
+}
+
+// Two shifted lobes along the actual fiber tangent. Offset the highlights
+// toward the root at the surface and toward the tip after internal reflection.
+inline V hairSpec(V n, V tangent, V half, V base, float variation) {
+    float a = dot(tangent, half), b = dot(n, half);
+    float primary = a + b * (.087f + .056f * variation);
+    float secondary = a - b * (.19f - .079f * variation);
+    float facing = smooth(-.32f, .61f, b);
+    V first = V{.98f, .826f, .716f} * (.145f * std::exp(-78.f * primary * primary));
+    V internal = mix(base, white, .056f) * (.93f * std::exp(-29.f * secondary * secondary));
+    return (first + internal) * facing;
 }
 
 struct Lighting {
     const Settings &s;
     const Shadow &keyMap, &sunMap;
     const Buffer &camera;
+    const Bounce &gi;
 
-    V shade(int x, int y) const {
+    V shade(int x, int y, V &gloss) const {
         auto &v = camera.view;
         int i = y * v.w + x;
         float z = camera.depth[i];
         V ray = v.ray(x, y), eyeDir = unit(-ray);
         if (z >= farPlane)
             return sky(-eyeDir, s);
-        Surface f = camera.surface[i];
-        V n = unit(f.normal), rel = ray * z, p = v.eye + rel, c = f.color;
-        if (dot(n, eyeDir) < 0)
-            n = -n;
-        if (f.material == 6)
-            return c * 3.5f;
-        if (f.material == 7)
+        const auto &f = camera.surface[i];
+        V n = face(unit(f.normal), eyeDir), rel = ray * z, p = v.eye + rel, c = f.color;
+        if (f.material == Glow)
+            return c * 3.25f;
+        if (f.material == Unlit)
             return c;
-
-        bool skin = f.material == 1, metal = f.material == 2, hair = f.material == 3;
-        bool gem = f.material == 8, cloth = f.material == 5, stone = f.material == 10;
-        int taps = s.quality ? 16 : 7;
-        float ao = occlusion(camera, x, y, z, rel, n, s.quality ? 24 : 12);
-        float key = keyMap.visibility(p, n, taps);
-        float sun = sunMap.visibility(p, n, taps);
+        bool skin = f.material == Skin, metal = f.material == Metal, gem = f.material == Gem;
+        bool hair = f.material == Hair, leaf = f.material == Leaf, cloth = f.material == Fabric;
+        bool stone = f.material == Stone, leather = f.material == Leather;
+        bool near = z < s.focus + 1.61f;
+        V rotation = rotationAt(x, y, s);
+        int taps = s.quality ? (near ? 25 : 10) : 7;
+        float ao = occlusion(camera, x, y, z, rel, n, rotation, s.quality ? (near ? 24 : 12) : 9);
+        V indirect = gi.diffuse(x, y, z, n, ao);
         float nl = dot(n, s.key), ns = dot(n, s.sun), nv = sat(dot(n, eyeDir));
-        float a = sat((nl + .23f) / 1.23f), b = sat((ns + .1f) / 1.1f);
-        if (f.material == 4)
-            return eye(f.u, f.v, c,
-                       (.60f + .43f * a * key) * (.29f + .71f * ao) *
-                           (.98f - .46f * smooth(.28f, 1.4f, f.v)));
-
-        if (hair) {
-            float u = f.u * 31.f + .15f * std::sin(f.v * 20);
-            c = c * (.72f + .14f * std::sin(2 * pi * u) + .48f * noise(u * 2, f.v * 3));
-        }
-        if (stone || cloth) {
-            float u = f.u * 10, v = f.v * 10;
-            c = c * (.74f + .25f * noise(u, v) + .2f * noise(7 * u, 7 * v));
-        }
-        float e = 1 - nv, rim = e * e;
-        V bounce = mix({.21f, .09f, .12f}, {.25f, .40f, .66f}, .5f + .5f * n.z) * s.ambient;
-        V aoc = skin ? mix({.22f, .04f, .035f}, white, ao) : white * ao;
-        V direct = s.keyColor * (a * (key * .88f + .12f)) + s.sunColor * (b * sun);
-        V light = bounce * aoc + direct * mix(aoc, white, .6f);
-        if (skin) {
-            light += V{.32f, .066f, .024f} * (a * (1 - key) + sat(nl + .65f) * .38f);
-            light += V{.9f, .19f, .065f} * (sun * rim);
-        }
-        float shine = metal ? 60.f : (gem ? 105.f : (hair ? 57.f : 22.f));
-        float strength = metal ? 1.8f : (gem ? .83f : (hair ? .18f : (cloth || stone ? .015f : .075f)));
+        float key = nl > -.39f || leaf ? keyMap.visibility(p, n, rotation, taps) : 0;
+        float sun = ns > -.38f || leaf || hair
+                        ? sunMap.visibility(p, n, rotation, s.quality && near ? 18 : 8)
+                        : 0;
+        float wrap = skin ? .365f : hair ? .17f : .09f;
+        float a = sat((nl + wrap) / (1 + wrap)), b = sat((ns + .045f) / 1.045f);
+        float rim = sq(1 - nv);
         V h = unit(eyeDir + s.key), hs = unit(eyeDir + s.sun);
-        V spec = s.keyColor * (std::pow(sat(dot(n, h)), shine) * key) +
-                 s.sunColor * (std::pow(sat(dot(n, hs)), shine * .67f) * sun);
+        V pointLight{}, pointDir{};
+        if (luma(s.pointColor) > 0) {
+            V delta = s.point - p;
+            float d2 = dot(delta, delta);
+            pointDir = unit(delta);
+            pointLight = s.pointColor * (1.f / (d2 + sq(s.pointRadius)));
+        }
+        float lamp = sat((dot(pointDir, n) + wrap) / (1 + wrap));
+        V direct = s.keyColor * (a * (key * .97f + .03f)) + s.sunColor * (b * sun) + pointLight * lamp;
+        V light = indirect + direct * (.818f + .182f * ao);
+        if (f.material == Eye) {
+            V eyeLight = white * (.38f + .25f * ao) + indirect * .38f + direct * .203f;
+            return iris(f.u, f.v, c, eyeLight * (.42f + .58f * ao), key);
+        }
         V reflection = n * (2 * nv) - eyeDir;
-        if (metal || gem) {
-            float band = smooth(-.24f, .08f, reflection.z);
-            V env = mix({.09f, .048f, .09f}, {.72f, .86f, 1.25f}, band);
-            env += white * (1.9f * std::pow(sat(1 - std::abs(reflection.z - .32f)), 14.f));
-            light = light * (metal ? .31f : .67f) + env * ao * (metal ? .86f : .37f);
-        }
+        V spec;
         if (hair) {
-            float streak = .5f + .5f * noise(f.u * 110.f, f.v * 3.f);
-            spec = spec * V{1.f, .56f, .31f} * (.35f + streak);
-            light = light * (.4f + .62f * ao);
+            V tangent = unit(f.tangent - n * dot(n, f.tangent));
+            float u = f.u * 55 + .177f * std::sin(f.v * 11.7f + f.u * 16);
+            float coarse = noise(u * .379f, f.v * 2.7f);
+            float fine = noise(u * 2.53f, f.v * 4.57f);
+            float groove = .37f + .585f * fine + .685f * coarse;
+            float variation = coarse - .48f;
+            c = c * (groove * (.71f + .33f * smooth(.0f, .65f, f.v)));
+            V panel = hairSpec(n, tangent, h, c, variation);
+            V back = hairSpec(n, tangent, hs, c, variation);
+            spec = (s.keyColor * panel * (key * .68f) + s.sunColor * back * (sun * 1.29f)) * groove *
+                   (.2f + .8f * ao);
+            spec += s.sunColor * mix(c, white, .14f) * (sun * rim * sat(dot(n, s.sun) + .66f) * 1.99f);
+            light = light * (.48f + .55f * ao);
+        } else {
+            if (stone || leather) {
+                float u = f.u * 15, v = f.v * 12;
+                c = c * (.703f + .34f * noise(u, v) + .178f * noise(9 * u, 9 * v) +
+                         .074f * noise(53 * u, 53 * v));
+            }
+            if (cloth) {
+                float u = f.u * 247.8f, v = f.v * 139;
+                float pattern = std::sin(2 * pi * u + .56f * std::sin(pi * v)) * std::cos(pi * v);
+                c = c *
+                    (.898f + .14f * noise(u * .17f, v * .117f) + .058f * pattern + .061f * noise(u, v));
+            }
+            if (skin) {
+                // Approximate transmitted light at grazing angles. The red
+                // channel diffuses farther in the subsequent skin-only pass.
+                float warm = sat(1. - nl) * a * (1 - key);
+                light += V{.135f, .14f, .181f} * (.55f + .45f * ao);
+                float forward = sun * rim * sat(ns + .86f);
+                light += V{.329f, .063f, .023f} * (warm + .54f * (1 - ao));
+                light += V{1.f, .174f, .057f} * (forward * .79f);
+                c = c * (.98f + .038f * noise(f.u * 390, f.v * 255));
+            }
+            float rough = metal ? .163f : (gem ? .112f : (skin ? .448f : (leather ? .448f : .61f)));
+            float strength = metal     ? .80f
+                             : gem     ? .091f
+                             : skin    ? .036f
+                             : leather ? .053f
+                             : cloth   ? .009f
+                             : stone   ? .016f
+                                       : .034f;
+            auto micro = [&](V halfway, float nl, float spread) {
+                float f = pow5(1 - sat(dot(halfway, eyeDir)));
+                float alpha = std::min(.91f, std::sqrt(rough * rough + spread * spread * .46f));
+                V fresnel = metal ? mix(c, white, f) : white * (strength + (1 - strength) * f);
+                return fresnel * std::min(5.8f, ggx(dot(n, halfway), nv, nl, alpha) * pi);
+            };
+            spec = s.keyColor * micro(h, nl, s.keyRadius) * key +
+                   s.sunColor * micro(hs, ns, s.sunRadius) * sun;
+            if (lamp > 0 && luma(pointLight) > 0)
+                spec += pointLight * micro(unit(pointDir + eyeDir), dot(n, pointDir), .32f);
+            if (metal || gem) {
+                V env = gi.reflected(i, reflection, near);
+                if (metal) {
+                    light = light * .19f + env * (.69f + .24f * ao);
+                    spec = spec * .614f;
+                } else {
+                    light = light * .78f + env * .19f + white * (.18f + .36f * (1 - nv));
+                    spec += env * (.057f + .313f * pow5(1 - nv));
+                }
+            }
+            if (leaf) {
+                light += s.sunColor * (.88f * sat(-ns) * (.263f + sun * .737f));
+                spec += V{1.f, .89f, .45f} * (sun * rim * std::max(.1f, ns) * 1.04f);
+            }
+            if (!stone && !metal) {
+                float velvet = cloth ? 1.563f : (skin ? .724f : .4f);
+                spec += s.sunColor * mix(c, white, .39f) * (rim * sun * sat(.476f + ns) * velvet);
+                spec += mix(V{.13f, .24f, .474f}, white, .085f) * (rim * ao * (cloth ? .44f : .19f));
+            }
         }
-        V base = c * light + spec * (metal ? mix(c, white, .35f) : white) * strength;
-        float edge = sat(.36f + ns);
-        base += s.sunColor * mix(c, white, hair ? .52f : .33f) *
-                (rim * sun * edge * (hair ? 2.45f : 1.18f));
-        base += V{.074f, .185f, .46f} * (rim * ao * sat(.55f + n.x) * (stone ? .2f : .66f));
-        if (gem)
-            base += c * (.26f + .3f * rim);
-        float dist = std::max(0.f, z - s.focus * .78f);
+        V base = c * light;
+        float dist = std::max(0.f, z - s.focus * .89f);
         float haze = 1 - std::exp(-s.fog * dist);
-        return mix(base, s.haze, haze);
+        base = mix(base, s.haze, haze);
+        spec = spec * (1 - haze);
+        if (skin && s.scatter > 0) {
+            gloss = spec;
+            return base;
+        }
+        return base + spec;
     }
 };
