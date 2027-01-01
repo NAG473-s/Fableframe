@@ -10,6 +10,7 @@ import numpy as np
 from fableframe.biped import FINGERS, SIDES
 from fableframe.geometry import Material as M
 from fableframe.geometry import ball, hoop, merge, rgb, rings, spline, surface, transform, tube, xyz
+from fableframe.skeleton import align
 
 from .actors import BRIN, KING, KNIGHT, MALLOW
 from .props import (
@@ -122,8 +123,8 @@ def boot(king):
     """Stacked soles, heel, flared leather shaft, steel greave and toe cap."""
     parts = [
         ball((0, -0.045, -0.014), (0.091, 0.142, 0.065), "53232b", M.LEATHER, n=30, power=0.67),
-        ball((0, -0.048, -0.061), (0.095, 0.152, 0.025), "271932", M.LEATHER, n=28, power=0.56),
-        ball((0, 0.042, -0.067), (0.085, 0.062, 0.025), "1a1228", M.LEATHER, n=20, power=0.46),
+        ball((0, -0.048, -0.062), (0.095, 0.152, 0.025), "271932", M.LEATHER, n=28, power=0.56),
+        ball((0, 0.042, -0.062), (0.085, 0.062, 0.025), "1a1228", M.LEATHER, n=20, power=0.46),
         ball(
             (0, -0.115, -0.017),
             (0.096, 0.089, 0.059),
@@ -134,7 +135,16 @@ def boot(king):
         ),
         hoop((0, -0.043, -0.043), (0.094, 0.151), 0.005, GOLD, M.METAL, n=42),
         barrel(
-            [(-0.05, 0.063), (0.026, 0.078), (0.091, 0.074), (0.104, 0.092), (0.112, 0.094)],
+            [
+                (-0.05, 0.063),
+                (0.026, 0.078),
+                (0.091, 0.074),
+                (0.104, 0.092),
+                (0.112, 0.094),
+                (0.115, 0.087),
+                (0.115, 0.041),
+                (0.112, 0.022),
+            ],
             LEATHER,
             M.LEATHER,
         ),
@@ -142,10 +152,28 @@ def boot(king):
         hoop((0, 0, 0.037), 0.074, 0.009, GOLD, M.METAL),
         button((0, -0.077, 0.046), 0.014),
     ]
+    base = merge(parts[:5])
+    parts = parts[5:]
     for side in (-1, 1):
         for j in range(3):
             parts.append(button((side * 0.077, -0.137 + j * 0.026, 0.012 - j * 0.0007), 0.006, GILT))
-    return merge(parts).place(scale=(2.05, 1.86, 1.73) if king else 1)
+    scale = (2.05, 1.86, MALLOW.ankle / 0.087) if king else (1, 1, BRIN.ankle / 0.087)
+    return base.place(scale=scale), merge(parts).place(scale=scale)
+
+
+def footwear(actor, sign):
+    """Keep the sole planted while the top of the boot follows the shin."""
+    base, leather = boot(actor.king)
+    pose = actor.pose
+    shoe = pose.matrix("ankle." + sign)
+    cuff = shoe.copy()
+    shin = pose.point("knee." + sign) - shoe[:3, 3]
+    cuff[:3, :3] = align(shoe[:3, 2], shin) @ shoe[:3, :3]
+    weight = gradient(leather.vertices[:, 2], -0.029, 0.086 if actor.king else 0.059)
+    low = leather.moved(shoe)
+    high = leather.moved(cuff)
+    low.vertices[:, :6] += (high.vertices[:, :6] - low.vertices[:, :6]) * weight[:, None]
+    return merge([base.moved(shoe), low])
 
 
 @lru_cache
@@ -670,7 +698,7 @@ def outfit(actor):
                     p.matrix("foreTwist." + sign) @ transform((0, 0, 0.59 * actor.body.forearm))
                 ),
                 guards(king, False).moved(p.matrix("knee." + sign)),
-                boot(king).moved(p.matrix("ankle." + sign)),
+                footwear(actor, sign),
                 hands(actor, side, sign),
             ]
         )

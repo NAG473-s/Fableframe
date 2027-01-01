@@ -2,13 +2,15 @@
 """A sunlit palace ruin above a wooded valley."""
 
 from functools import lru_cache
+from itertools import pairwise
+from math import cos, pi, sin, tau
 
 import numpy as np
 
 from fableframe.geometry import Material as M
-from fableframe.geometry import ball, hoop, merge, rgb, rings, surface, tube, xyz
+from fableframe.geometry import ball, hoop, merge, normalize, rgb, rings, surface, tube, xyz
 
-STONE = "63587d"
+STONE = "918187"
 
 
 def pillar(x, y, h):
@@ -39,7 +41,7 @@ def pillar(x, y, h):
             ball(
                 (0.37 * np.sin(a), 0.37 * np.cos(a), h * 0.5),
                 (0.104, 0.104, h * 0.5 - 0.53),
-                "756785",
+                "a69591",
                 M.STONE,
                 n=8,
                 power=0.46,
@@ -48,150 +50,249 @@ def pillar(x, y, h):
     return merge(parts).place((x, y, -0.02))
 
 
-def pine(at, size, tint):
-    parts = []
-    for j in range(4):
-        t = 1 - 0.17 * j
-        p = rings(
-            [(0, 0.1, 0.1), (0.025, t, t), (0.17, 0.95 * t, 0.95 * t), (1.78 * t, 0.005, 0.005)],
-            tint,
-            n=11,
+def tile(inner, outer, a0, a1, color):
+    """A single arc of paving with a rolled edge down to the grout."""
+    phi = np.linspace(a0, a1, 12)
+    radial = np.linspace(outer, inner, 6)
+    points = np.concatenate(
+        (
+            xyz(outer * np.sin(phi), outer * np.cos(phi), 0)[:-1],
+            xyz(radial * sin(a1), radial * cos(a1), 0)[:-1],
+            xyz(inner * np.sin(phi), inner * np.cos(phi), 0)[:0:-1],
+            xyz(radial * sin(a0), radial * cos(a0), 0)[::-1],
         )
-        parts.append(p.place((0, 0, 0.52 * j), rot=(0, j * 4, j * 38)))
-    return merge(parts).place(at, scale=size)
-
-
-def flag(at, length, color):
-    x = np.linspace(-1, 1, 25)
-    t = np.linspace(0, 1, 17)[:, None]
-    points = xyz(
-        0.56 * x, 0.072 * np.cos(6 * x + t * 2) + 0.18 * t * t, -length * t + 0.52 * t**6 * abs(x)
     )
+    a = (a0 + a1) * 0.5
+    center = np.array([sin(a), cos(a), 0]) * (outer + inner) * 0.5
+    inside = normalize(center - points)
+    r = np.array([0.002, 0.003, 0.009, 0.021, 0.022])[:, None, None]
+    z = np.array([-0.073, -0.015, -0.004, -0.001, 0])[:, None, None]
+    p = points + inside * r + z * [0, 0, 1]
+    c = rgb(color)
+    rim = surface(p, c * np.array([0.43, 0.69, 0.97, 1.079, 1])[:, None, None], M.STONE, closed=True)
+    full = center + (p[-1] - center) * np.linspace(0.002, 1, 6)[:, None, None]
+    top = surface(full, c, M.STONE, uv=full[:, :, :2] * 0.08, normals=(0, 0, 1), closed=True)
+    return merge([rim, top])
+
+
+@lru_cache
+def arena(seed):
+    rng = np.random.default_rng(seed)
+    floor = ball((0, 0, -0.335), (10, 10, 0.299), "473d4c", M.STONE, n=40, power=0.2)
+    parts = [floor]
+    radii = [0.429, 1.205, 1.979, 2.139, 2.976, 3.951, 5.307, 7.011, 9.026]
+    for j, (inner, outer) in enumerate(pairwise(radii)):
+        count = [8, 13, 16, 19, 21, 24, 27, 30][j]
+        phi = tau / count
+        for i in range(count):
+            angle = phi * (i + 0.524 * (j % 2))
+            tint = rng.choice(["847984", "736f7a", "837e86", "978789", "847e8b"])
+            if j == 2:
+                tint = "3a485e"
+            parts.append(
+                tile(inner, outer, angle, angle + phi, tint).place((0, 0, rng.uniform(-0.0021, 0.0006)))
+            )
+    parts.append(
+        rings(
+            [(-0.06, 0.431, 0.431), (-0.003, 0.431, 0.431), (0, 0.393, 0.393), (0, 0.001, 0.001)],
+            "504d63",
+            M.STONE,
+        )
+    )
+    for r in [0.43, 1.985, 2.137, 2.959, 3.96]:
+        parts.append(hoop((0, 0, -0.006), r, 0.013, "c19a5e", M.METAL, n=156, sides=7))
+    for j in range(32):
+        a = tau * j / 32
+        # Inlaid kite shapes link the narrow band of slate to the royal crest.
+        u = np.array([0, 0.058, 0, -0.058, 0])
+        r = np.array([2.118, 2.063, 1.996, 2.063, 2.118])
+        p = xyz(r * sin(a) + u * cos(a), r * cos(a) - u * sin(a), 0.002)
+        parts.append(
+            surface(np.stack([p, p.mean(axis=0) + 0.002 * (p - p.mean(axis=0))]), "be8d52", M.METAL)
+        )
+    # A few windblown petals from the orchard, clear of the main duel.
+    for j in range(144):
+        a = rng.uniform(0, tau)
+        r = rng.uniform(1.86, 5.5)
+        points = xyz(
+            np.array([-0.047, -0.019, 0.026, 0.067]),
+            np.array([[-0.006, -0.03, -0.022, 0], [0.003, 0.028, 0.021, 0.001]]),
+            np.array([0.014, 0.003, 0.007, 0.029]),
+        )
+        parts.append(
+            surface(points, rng.choice(["daab48", "a36431", "779846"]), M.LEAF).place(
+                (sin(a) * r, cos(a) * r, 0), rot=(0, 0, a * 116), scale=rng.uniform(0.49, 0.95)
+            )
+        )
+    return merge(parts)
+
+
+def flag(at, length, color, t, phase):
+    x = np.linspace(-1, 1, 57)
+    u = np.linspace(0, 1, 91)[:, None]
+    gust = t * 1.98 + phase - u * 7.378 + x * 0.519
+    y = (
+        0.063 * np.cos(7 * x + u * 1.17)
+        + 0.031 * np.sin(14 * x + u * 6)
+        + 0.14 * u * (1 + np.sin(gust))
+    )
+    side = 0.17 * np.sin(0.696 * gust + u * 3.1)
+    z = -length * u + 0.479 * u**11 * abs(x) + 0.063 * np.sin(gust * 0.84) * u**2
+    points = xyz(0.474 * x + side * u**1.91, y, z)
     c = np.broadcast_to(rgb(color), points.shape).copy()
-    c[:, -2] = c[:, 1] = c[-2, :] = rgb("ed9c51")
-    c[(abs(x) + abs(t - 0.46) * 4.3 < 0.45) & (abs(x) + abs(t - 0.46) * 4.3 > 0.25)] = rgb("ffcb73")
-    return merge(
-        [surface(points, c, M.FABRIC), tube([(-0.73, 0, 0), (0.73, 0, 0)], 0.048, "f6a553", M.METAL)]
-    ).place(at)
+    stitch = (abs(x) > 0.859) & (abs(x) < 0.964)
+    t0 = u - 0.108 * u**11 * abs(x)
+    c *= 1 - (0.134 + 0.069 * np.sin(22 * u + 9 * x) * np.cos(8 * x))[..., None]
+    c[(t0 > 0.77) & (t0 < 0.81) | stitch] = rgb("dc873e")
+    c[:, 1] = c[:, -2] = rgb("ffe096")
+    # Gold sun and rays in the weave. The emblem deforms with the fabric.
+    theta = np.arctan2(x, (u - 0.358) * length * 2)
+    r = np.hypot(x, (u - 0.358) * length * 2)
+    star = 0.42 + 0.245 * np.cos(theta * 4) ** 5
+    c[(r < star) & (r > star - 0.074)] = rgb("e4b46c")
+    c[(r < 0.142) | ((r > 0.201) & (r < 0.234))] = rgb("ffeaaa")
+    parts = [surface(points, c, M.FABRIC)]
+    for k in (-1, 1):
+        a, b = points[-1, 0 if k < 0 else -1], points[-1, 28]
+        parts.append(
+            tube([a, (a + b) * 0.5 + [0, -0.05, -0.16], b], 0.01, "dfa749", M.FABRIC, n=5, steps=17)
+        )
+    parts.append(tube([(-0.705, 0, 0), (0.705, 0, 0)], 0.034, "efad43", M.METAL, n=9))
+    for k in (-1, 1):
+        parts.append(ball((0.685 * k, 0, 0), 0.067, "e9b668", M.METAL, n=12))
+    return merge(parts).place(at)
+
+
+def torch(x, y, h, t):
+    body = rings(
+        [
+            (0, 0.209, 0.209),
+            (0.167, 0.223, 0.223),
+            (0.259, 0.177, 0.177),
+            (0.336, 0.081, 0.081),
+            (h, 0.081, 0.081),
+            (h + 0.051, 0.157, 0.157),
+            (h + 0.104, 0.196, 0.196),
+            (h + 0.243, 0.234, 0.234),
+            (h + 0.275, 0.239, 0.239),
+        ],
+        "865241",
+        M.METAL,
+        n=19,
+    )
+    parts = [
+        body,
+        hoop((0, 0, h + 0.269), 0.235, 0.024, "ffc466", M.METAL, n=24, sides=7),
+        hoop((0, 0, h + 0.089), 0.19, 0.027, "cd8548", M.METAL, n=22, sides=6),
+    ]
+    for j in range(3):
+        v = np.linspace(0, 1, 22)[:, None]
+        u = np.linspace(-pi, pi, 15)
+        phi = t * 8.14 + u * 0.026 + x * 2.7 + j * 3
+        r = (0.17 - 0.037 * j) * np.sin(0.426 + 2.712 * v) ** 1.17
+        r *= 1 + 0.117 * np.cos(v * 10 + 5.23 * t + x * j)
+        sway = 0.068 * np.sin(phi - 3 * v) * v + 0.034 * np.cos(phi * 1.97 + v * 5) * v
+        p = xyz(
+            (j - 1) * 0.047 + r * np.sin(u) + sway,
+            -j * 0.053 - r * np.cos(u),
+            h + 0.216 + (0.543 - j * 0.086 + 0.074 * np.cos(t * 7.488 + j * 3 + x)) * v,
+        )
+        glow = rgb(["ff8d20", "ffc62c", "fff590"][j]) * (1.63 - 0.77 * v**2)[..., None]
+        parts.append(surface(p, glow, M.GLOW, closed=True))
+    return merge(parts).place((x, y, 0))
+
+
+def spire(at, r, h):
+    parts = [
+        rings(
+            [
+                (0, r, r),
+                (h - 0.74, r, r),
+                (h - 0.65, 1.15 * r, 1.15 * r),
+                (h - 0.496, 1.15 * r, 1.15 * r),
+                (h - 0.451, r, r),
+                (h + 0.101, 0.966 * r, 0.966 * r),
+            ],
+            "d9c8ac",
+            M.STONE,
+            n=21,
+        )
+    ]
+    for j in range(3):
+        w = r * (1.23 - 0.276 * j)
+        z = h + 0.681 * j * r
+        parts.append(
+            rings(
+                [(z, w, w), (z + 0.18 * r, w, w), (z + r * 1.85, 0.034, 0.034)], "536b8a", M.METAL, n=20
+            )
+        )
+        parts.append(hoop((0, 0, z), w, 0.063, "d19446", M.METAL, n=19, sides=5))
+    for j in range(10):
+        a = j * tau / 10
+        parts.append(
+            ball(
+                (r * sin(a), r * cos(a), h - 1.42),
+                (0.18, 0.18, 0.587),
+                "525974",
+                M.STONE,
+                n=9,
+                power=0.57,
+            )
+        )
+    return merge(parts).place(at)
 
 
 @lru_cache
 def courtyard(seed=663):
     rng = np.random.default_rng(seed)
-    parts = [ball((0, 0, -0.349), (10, 10, 0.311), "373258", M.STONE, n=40, power=0.24)]
-    # Staggered rows of individual paving stones with recessed grout.
-    for j in range(-5, 9):
-        for i in range(-5, 6):
-            pos = ((i + 0.5 * (j % 2)) * 1.36, j * 1.04, -0.104 + rng.uniform(-0.003, 0.003))
-            parts.append(
-                ball(
-                    pos,
-                    (0.675, 0.516, 0.105),
-                    rng.choice(["665c85", "5c587d", "574b70"]),
-                    M.STONE,
-                    n=12,
-                    power=0.20,
-                )
-            )
-    for r in (2.51, 2.7, 4.27):
-        parts.append(hoop((0, 0.4, -0.014), r, 0.022, "c78545", M.METAL, n=130, sides=6))
+    parts = [arena(seed)]
     for side in (-1, 1):
         for j in range(3):
-            x = side * (3.34 + j * 0.94)
-            y = 1.26 + 2.55 * j
-            parts.extend(
-                [
-                    pillar(x, y, 7.2),
-                    flag((x - 0.64 * side, y - 0.6, 5.8), 4.97, "ab1c52" if side == 1 else "273991"),
-                ]
+            x = side * (3.832 + j * 0.94)
+            y = (0.598, 4.413, 6.871)[j]
+            parts.append(pillar(x, y, 7.21))
+            parts.append(ball((x, y, 7.169), (1.198, 1.682, 0.331), STONE, M.STONE, n=10, power=0.21))
+        for j in range(6):
+            parts.append(
+                ball(
+                    (side * (0.481 + j * 0.925), 5.429, 0.349),
+                    (0.467, 0.372, 0.472),
+                    rng.choice(["8e8881", "a39b85", "746e74"]),
+                    M.STONE,
+                    n=14,
+                    power=0.32,
+                )
             )
-            parts.append(ball((x, y, 7.14), (1.6, 1.79, 0.32), STONE, M.STONE, n=10, power=0.21))
-        for j in range(4):
-            x = side * (1.60 + j * 0.89)
-            parts.append(ball((x, 5.1, 0.36), (0.48, 0.43, 0.45), STONE, M.STONE, n=10, power=0.33))
-        parts.append(flag((side * 2.39, 4.48, 4.09), 3.38, "ab2844"))
-        parts.append(pillar(side * 2.94, 4.81, 5.38))
+        parts.append(pillar(side * 2.954, 4.841, 5.379))
         parts.append(
-            tube([(side * 1.67, 4.56, 4.11), (side * 3.06, 4.56, 4.11)], 0.043, "ad6732", M.METAL)
+            tube([(side * 1.677, 4.556, 4.11), (side * 3.061, 4.556, 4.11)], 0.041, "b97847", M.METAL)
         )
+    for i in range(25):
+        x, y = rng.uniform(-23, 23), rng.uniform(23, 43)
+        h = rng.uniform(2.5, 9)
+        parts.append(ball((x, y, -3), (8, 7, h + 2), "668aa0", n=18))
+    for x, y, r, h in [
+        (-6, 31, 1.64, 9.51),
+        (-4.2, 28, 0.834, 8.94),
+        (-8.6, 34, 1.36, 8.67),
+        (7.5, 30, 1.27, 8.5),
+        (9.82, 32, 1.68, 9.128),
+    ]:
+        parts.append(spire((x, y, 0), r, h))
+    return merge(parts)
+
+
+def decorations(t):
+    parts = []
+    for side in (-1, 1):
         for j in range(3):
-            x, y = side * (1.99 + j * 0.69), 2.82 + j * 1.46
-            h = 1.11 + j * 0.48
+            x = side * (3.832 + j * 0.94)
+            y = (0.598, 4.413, 6.871)[j]
             parts.append(
-                rings(
-                    [
-                        (0, 0.24, 0.24),
-                        (0.2, 0.21, 0.21),
-                        (0.31, 0.09, 0.09),
-                        (h, 0.09, 0.09),
-                        (h + 0.23, 0.27, 0.27),
-                    ],
-                    "ae6638",
-                    M.METAL,
-                    n=12,
-                ).place((x, y, 0))
+                flag((x - 0.57 * side, y - 0.6, 5.8), 4.97, "9b183d" if side == 1 else "323b92", t, x)
             )
-            parts.append(ball((x, y, h + 0.38), (0.142, 0.141, 0.233), "ff9d20", M.GLOW, n=14))
-            parts.append(ball((x, y - 0.101, h + 0.365), (0.08, 0.069, 0.156), "fff1a7", M.GLOW, n=12))
-    for i in range(35):
-        x, y = rng.uniform(-18, 18), rng.uniform(14, 32)
-        h = rng.uniform(2, 7)
-        parts.append(ball((x, y, -3), (7, 6, h + 2), "5066a8", n=9))
-    for i in range(40):
-        x, y = rng.uniform(-11, 11), rng.uniform(6, 14)
-        parts.append(
-            pine((x, y, -0.86), rng.uniform(0.65, 1.45), rng.choice(["184861", "14555d", "133c49"]))
-        )
-    for i in range(110):
-        x, y = rng.uniform(-5, 5), rng.uniform(3.43, 6.85)
-        if abs(x) < 1.76:
-            x *= 1.18
-        parts.append(
-            ball(
-                (x, y, rng.uniform(0, 1.18)),
-                rng.uniform(0.24, 0.78),
-                rng.choice(["31725a", "316a51", "428447", "176258", "2d5542"]),
-                n=10,
-            )
-        )
-    for i in range(380):
-        x, y = rng.uniform(-5, 5), rng.uniform(2.42, 5.9)
-        z = rng.uniform(0.06, 1.62)
-        tint = rng.choice(["b2c944", "6fa342", "7bb733", "fbd947", "ec8d58"])
-        parts.append(
-            ball((x, y, z), (0.054, 0.092, 0.146), tint, n=6, rot=(0, rng.uniform(-72, 72), 0))
-        )
-    # Crown of leaves catches the backlight.
-    for i in range(19):
-        x, y = rng.uniform(-7, 7), rng.uniform(6, 11.3)
-        z = rng.uniform(3.2, 6.6) if abs(x) > 2 else rng.uniform(1.7, 3.8)
-        parts.append(
-            tube(
-                [(x + 0.4, y, 0), (x - 0.08, y + 0.02, z * 0.64), (x, y, z)],
-                [0.26, 0.167, 0.041],
-                "392542",
-                n=8,
-            )
-        )
-        for j in range(29):
-            axis = rng.normal(size=3) * [0.79, 0.49, 0.5] + [x, y, z]
-            parts.append(
-                ball(
-                    axis,
-                    rng.uniform(0.29, 0.83),
-                    rng.choice(["1c5744", "3d7128", "529129", "336645"]),
-                    n=8,
-                )
-            )
-        for j in range(54):
-            axis = rng.uniform(-1, 1, 3) * [1.17, 0.73, 0.60] + [x, y - 0.45, z]
-            parts.append(
-                ball(
-                    axis,
-                    (0.069, 0.102, 0.127),
-                    rng.choice(["5d9c38", "89a83a", "95be49", "fceb75"]),
-                    n=5,
-                    rot=(0, rng.uniform(-74, 74), 0),
-                )
-            )
+        parts.append(flag((side * 2.388, 4.481, 4.11), 3.38, "a1203c", t, side * 3.7))
+        for j in range(3):
+            x, y = side * ((3.179 if side < 0 else 2.147) + j * 0.769), 2.833 + j * 1.437
+            parts.append(torch(x, y, 1.095 + j * 0.482, t))
     return merge(parts)

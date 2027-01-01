@@ -11,7 +11,8 @@ from fableframe.animation import blink, curve, ease, track
 from .actors import Action, animate
 from .cast import character
 from .duel import arena_camera, duel
-from .garden import courtyard
+from .garden import courtyard, decorations
+from .grove import foliage
 
 DURATION = 24
 FPS = 24
@@ -462,7 +463,7 @@ def reward(t):
             (0.019, 0, 1.704 + 0.235 * u),
             44 + 6.32 * u,
             5.723 - 0.607 * u,
-            1.78,
+            0.726,
             -4 + 4 * u + 1.6 * gasp,
         )
     else:
@@ -472,7 +473,7 @@ def reward(t):
             (0.204 + 0.124 * wave + 0.32 * actor.pose.point("head")[0], 0, 1.931 + 0.124 * wave),
             48.6 + 0.74 * u,
             5.571 - 0.225 * u,
-            1.85,
+            0.691,
             1.67 * sin(u * pi) + 1.2 * attack,
         )
     return character(actor), cam, heal
@@ -574,7 +575,7 @@ def scene(t):
         # A reverse angle on the duel behind the running test grid.
         f = 138.5 + t * 24.65
         cast = duel(f).meshes()
-        cam = Camera((2.61 - 1.42 * t, -4.75, 2.21), (0, 0, 1.389), 45, 5.19, 1.82, -2 * t)
+        cam = Camera((2.61 - 1.42 * t, -4.75, 2.21), (0, 0, 1.389), 45, 5.19, 0.682, -2 * t)
     elif t < 136 / 24:
         cast, cam = opening(t)
     elif t < 9.5:
@@ -585,7 +586,7 @@ def scene(t):
         cast, cam, heal = reward(t)
     else:
         cast, cam = reaction(t)
-    return merge([cast, courtyard(SEED)]), cam, outdoor(heal)
+    return merge([cast, courtyard(SEED), foliage(SEED, t), decorations(t)]), cam, outdoor(heal)
 
 
 SOURCES = (
@@ -596,6 +597,7 @@ SOURCES = (
     "hair.py",
     "cast.py",
     "garden.py",
+    "grove.py",
     "actors.py",
     "props.py",
     "wardrobe.py",
