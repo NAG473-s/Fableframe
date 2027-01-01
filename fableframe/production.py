@@ -219,28 +219,45 @@ class Production:
         if not isinstance(jobs, int) or jobs < 1:
             raise ValueError("Use a positive number of parallel jobs")
         count = self.take.count
-        order = dict.fromkeys((*priority, *range(count)))
-        if len(order) != count:
+        first = dict.fromkeys(priority)
+        if any(not isinstance(i, int) or not 0 <= i < count for i in first):
             raise ValueError("Priority frame outside the take")
-        pending = {
-            i: self.take.exposure(self.take.at(i)).samples
-            for i in order
-            if not self.path(self.take.at(i)).is_file()
-        }
-        cached = count - len(pending)
+
+        # A time-remapped hold may have many output frames but only one
+        # clean plate. Assign its first occurrence to exactly one worker.
+        owners = {}
+        repeats = {}
+        pending = {}
+        for i in dict.fromkeys((*first, *range(count))):
+            t = self.take.at(i)
+            path = self.path(t)
+            if path in owners:
+                repeats[owners[path]] += 1
+            elif not path.is_file():
+                owners[path] = i
+                repeats[i] = 1
+                pending[i] = self.take.exposure(t).samples
+        cached = count - sum(repeats.values())
         print(f"Frame cache: {self.cache} ({cached}/{count} ready)", flush=True)
         if not pending:
             return
         jobs = min(jobs, len(pending))
         if jobs > 1:
             print(f"Using {jobs} workers with {worker_threads(jobs)} OpenMP thread(s) each", flush=True)
+        # Kick off longer exposures first to reduce the tail on many-core
+        # machines. The stable sort keeps priority frames in caller order.
+        order = list(pending)
+        if jobs > 1:
+            order.sort(key=lambda i: -math.inf if i in first else -pending[i])
         total = sum(pending.values())
         sampled = 0
+        ready = cached
         start = last = perf_counter()
-        for ready, i in enumerate(self._render_pending(pending, jobs), cached + 1):
+        for n, i in enumerate(self._render_pending(order, jobs)):
+            ready += repeats[i]
             sampled += pending[i]
             now = perf_counter()
-            if now - last >= 30 or ready == count or ready == cached + 1 or ready % 12 == 0:
+            if now - last >= 30 or ready == count or n == 0 or ready % 12 == 0:
                 remaining = (total - sampled) * (now - start) / sampled
                 minutes = round(remaining / 60)
                 print(

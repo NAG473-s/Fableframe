@@ -61,6 +61,12 @@ The median wall time decreased by 10.1%. The revised version won six of eight pa
 
 The film uses 8,298 shutter samples at the default frame rate. A regression test changes one file at a time and compares the cache locations for all 612 frames. Editing the final performance needs 1,070 samples across 98 frames. The remaining 7,228 samples are reused when the original plates are present. This is an 87.1% reduction in sample count for this particular edit. Shared model changes still invalidate the full 3D pass. A change to titles alone invalidates none of it.
 
+### Parallel work distribution
+
+Parallel workers now take the longest exposures first, after any frames explicitly marked for priority. This helps keep the last few costly frames from running alone. Repeated stills with the same cache path enter the queue once. The final encoder always receives frames in edit order.
+
+A scheduling simulation assigned each of the 612 frames to the next available worker, with each shutter sample costing one time unit. The longest worker queue dropped from 2,086 to 2,078 units with four workers and from 142 to 136 units with 64 workers. The simulation assumes equal sample costs and no overhead. It does not measure a cloud instance or predict its actual runtime.
+
 ### What changed
 
 - Each worker evaluates one frame at a time. Shared vertices are projected once per view.

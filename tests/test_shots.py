@@ -60,6 +60,27 @@ class ShotCache(unittest.TestCase):
         self.assertEqual(prod.path(0), prod.path(2))
         self.assertNotEqual(prod.path(0), prod.path(1))
 
+    def test_parallel_queue_priorities_and_repeated_stills(self):
+        # Both entries in each shot refer to the same frozen scene. The
+        # first and third shots also share the same source files.
+        self.scene.scene_time = lambda _: 0
+        take = Take(self.scene, (16, 16), 2)
+        prod = Production(take, self.root)
+        with patch.object(prod, "_render_pending", side_effect=lambda order, jobs: order) as work:
+            prod.prepare(jobs=8, priority=(4, 3, 5))
+            work.assert_called_once_with([4, 3], 2)
+
+        # Moving shutter exposures remain distinct. Honor explicit priorities
+        # and start the remaining work from the longest exposure.
+        samples = [1, 23, 7, 7, 2, 14]
+        self.scene.exposure = lambda t: Exposure(samples[int(t * 2)])
+        with patch.object(prod, "_render_pending", side_effect=lambda order, jobs: order) as work:
+            prod.prepare(jobs=2, priority=(4, 0, 4))
+            work.assert_called_once_with([4, 0, 1, 5, 2, 3], 2)
+            work.reset_mock()
+            prod.prepare()
+            work.assert_called_once_with([0, 1, 2, 3, 4, 5], 1)
+
     def test_validate_sources_at_startup(self):
         for invalid in [(), "shots.py", ((), (), "wide.py"), ((), (3,), ())]:
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "SHOT_SOURCES"):

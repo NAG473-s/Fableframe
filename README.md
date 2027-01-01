@@ -50,13 +50,13 @@ uv run --frozen python -m fableframe examples.test663 renders/Test-663.mov --job
 uv run --frozen python -m unittest discover -s tests -v
 ```
 
-The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same command after an interruption to reuse completed frames. Changes to shared geometry, the renderer, frame size or sampling settings invalidate the affected plates. Test 663 tracks camera performances by shot. Editing [Brin's final reaction](examples/test663/reaction.py) reuses the first 514 frames and renders only the last 98. Title and audio changes can reuse the entire 3D pass. The encoder writes to a temporary file before replacing the requested output.
+The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same command after an interruption to reuse completed frames. Changes to shared geometry, the renderer, frame size or sampling settings invalidate the affected plates. Test 663 tracks camera performances by shot. Editing [Brin's final reaction](examples/test663/reaction.py) reuses the first 514 frames and renders only the last 98. Title and audio changes can reuse the entire 3D pass. A still that appears repeatedly through the time map is scheduled once per distinct plate. Motion exposures keep their own subframe times. The encoder writes to a temporary file before replacing the requested output.
 
 ### Render controls
 
 | Option | Effect |
 | --- | --- |
-| `--jobs 4` | Prepare frames and composite overlays in four independent processes. A small queue passes the results to the encoder in timeline order. The default is one process. |
+| `--jobs 4` | Prepare frames and composite overlays in four independent processes. Longer exposures start first. A small queue passes the finished images to the encoder in timeline order. The default is one process. |
 | `--ss 2` | Render at twice the width and height for four spatial samples per output pixel. |
 | `--samples 12` | Integrate twelve samples in linear RGB, each with its own subpixel offset and shutter time. |
 | `--shutter 90` | Set a 90° shutter for one quarter of a frame of motion blur. Zero freezes the motion within each exposure. |
