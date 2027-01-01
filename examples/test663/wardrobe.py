@@ -193,24 +193,41 @@ def guards(king, arm):
 def palm(king, side):
     color = VIOLET if king else LEATHER
     mat = M.SKIN if king else M.LEATHER
-    parts = [
-        ball((0, 0, -0.531), (0.487, 0.257, 0.613), color, mat, n=32, power=0.78),
-        ball(
-            (0.23 * side, -0.095, -0.51),
-            (0.297, 0.224, 0.348),
-            "9749b5" if king else "743029",
-            mat,
-            n=22,
-        ),
-        ball(
-            (-0.237 * side, -0.108, -0.614),
-            (0.196, 0.151, 0.426),
-            color,
-            mat,
-            rot=(0, side * 7, 0),
-            n=20,
-        ),
+    # One continuous palm from the forearm to the knuckles. The thenar
+    # and hypothenar eminences soften into the concave center of the palm.
+    stations = [
+        (-1.096, 0.037, 0.014),
+        (-1.06, 0.312, 0.091),
+        (-0.951, 0.459, 0.171),
+        (-0.823, 0.489, 0.194),
+        (-0.632, 0.481, 0.211),
+        (-0.475, 0.465, 0.229),
+        (-0.287, 0.437, 0.243),
+        (-0.115, 0.39, 0.244),
+        (0.038, 0.353, 0.229),
+        (0.207, 0.246, 0.149),
     ]
+    z, w, d = spline(stations, 56).T
+    a = np.linspace(-pi, pi, 69)
+    x = w[:, None] * np.sin(a)
+    z = z[:, None] + 0.17 * x**2 * gradient(z[:, None], -0.43, -1.0)
+    f = side * x
+    thumb = np.exp(-(((f - 0.266) / 0.229) ** 2) - ((z + 0.457) / 0.326) ** 2)
+    outer = np.exp(-(((f + 0.321) / 0.152) ** 2) - ((z + 0.642) / 0.379) ** 2)
+    lines = np.exp(
+        -(((f - 0.052 + 0.186 * (z + 0.42) + 0.45 * (z + 0.478) ** 2) / 0.024) ** 2)
+        - ((z + 0.488) / 0.271) ** 2
+    )
+    lines += 0.64 * np.exp(-(((z + 0.693 + 0.067 * f - 0.196 * f**2) / 0.027) ** 2) - (f / 0.356) ** 4)
+    lines += 0.73 * np.exp(-(((z + 0.852 + 0.176 * f + 0.387 * f**2) / 0.021) ** 2) - (f / 0.384) ** 4)
+    muscle = 0.141 * thumb + 0.092 * outer - 0.032 * lines
+    y = -d[:, None] * np.cos(a) - muscle * np.maximum(0, np.cos(a)) ** 0.61
+    margin = gradient(np.cos(a), 0.04, 0.8)
+    tint = (0.073 + 0.45 * thumb + 0.27 * outer + 0.173 * gradient(-z, 0.57, 0.928)) * margin
+    base = rgb(color)
+    pal = base + (rgb("c35cb2" if king else "964128") - base) * tint[..., None]
+    pal *= 1 - 0.216 * lines[..., None] * margin[None, :, None]
+    parts = [surface(xyz(x, y, z), pal, mat, closed=True)]
     if not king:
         parts.extend(
             [
@@ -251,16 +268,32 @@ def hands(actor, side, sign):
         ]
         radii = [1.01, 1.11, 1.036, 1.023, 0.94, 0.932, 0.912, 0.814, 0.504, 0.01]
         if thumb:
-            radii[0] = 0.78
+            radii[:3] = [0.93, 1.14, 1.019]
+            points[0] = pose.point("palm." + sign, (0.115 * side * p, -0.066 * p, -0.195 * p))
         tint = rgb("984ab9" if actor.king else "874130")
-        colors = (
-            tint
-            * np.interp(np.linspace(0, 1, 26), [0, 0.25, 0.48, 0.84, 1], [0.72, 1, 0.95, 1.23, 1])[
-                :, None, None
-            ]
+        u = np.linspace(0, 1, 39)
+        folds = np.exp(-(((u - 0.328) / 0.019) ** 2)) + 0.79 * np.exp(-(((u - 0.554) / 0.021) ** 2))
+        shade = (
+            np.interp(u, [0, 0.14, 0.29, 0.45, 0.67, 0.851, 1], [0.71, 0.9, 1, 0.965, 1.04, 1.23, 1])
+            - 0.169 * folds
         )
-        parts.append(tube(points, width * np.array(radii), colors, material, n=12, steps=26))
+        colors = tint * shade[:, None, None]
+        r = width * spline(radii, len(u)) * (1 - 0.05 * folds)
+        parts.append(tube(spline(points, len(u)), r, colors, material, n=14))
         if actor.king:
+            if i == 2:
+                # The signet moves with the first phalanx during the wave.
+                ring = merge(
+                    [
+                        barrel(
+                            [(-0.059, 0.045), (-0.052, 0.049), (-0.029, 0.049), (-0.022, 0.045)], GOLD
+                        ),
+                        hoop((0, 0, -0.055), 0.047, 0.0031, GILT, M.METAL, n=28, sides=6),
+                        hoop((0, 0, -0.025), 0.047, 0.0031, GILT, M.METAL, n=28, sides=6),
+                        brooch((0, -0.051, -0.041), 0.021, ROSE).place(rot=(0, 0, 180)),
+                    ]
+                )
+                parts.append(ring.moved(pose.matrix(joints[0])))
             frame = pose.matrix(joints[2])
             nail = ball(
                 (0, width * 0.896, -length * 0.795),
@@ -292,7 +325,8 @@ def shoulder(king, side):
         (0.099, 0.051, 0.056),
         (0.103, 0.001, 0.001),
     ]
-    parts.append(rings(spline(profile, 30), tint, M.METAL, n=52))
+    shell = spline(profile, 42)
+    parts.append(rings(shell, tint, M.METAL, n=68))
     parts.extend(
         [
             hoop((0, 0, -0.018), (0.141, 0.15), 0.012, GOLD, M.METAL, n=56),
@@ -310,18 +344,13 @@ def shoulder(king, side):
         a = tau * j / 10 + pi / 10
         parts.append(button((0.14 * sin(a), -0.148 * cos(a), -0.017), 0.0065, GILT))
     for j in range(3):
-        path = np.array(
-            [
-                [0.014, -0.142, 0.012],
-                [0.051, -0.131, 0.023],
-                [0.089, -0.096, 0.04],
-                [0.103, -0.063, 0.045],
-                [0.127, -0.005, 0.044],
-            ]
-        ) * [side, 1, 1]
-        path[:, 2] += j * 0.012
-        path[:, 0] -= side * 0.013 * j
-        parts.append(tube(path, [0.001, 0.0035, 0.004, 0.004, 0.0002], GILT, M.METAL, n=7, steps=15))
+        # Follow the domed surface exactly so the etched feathers stay visible.
+        u = np.linspace(0, 1, 29)
+        angle = side * (0.244 + 0.087 * j + u * (1.272 - 0.144 * j))
+        z = 0.011 + 0.012 * j + 0.038 * u + 0.005 * np.sin(pi * u)
+        rx, ry = (np.interp(z, shell[:, 0], r) + 0.0017 for r in shell.T[1:])
+        path = xyz(rx * np.sin(angle), -ry * np.cos(angle), z)
+        parts.append(tube(path, 0.00041 + 0.0035 * np.sin(pi * u) ** 0.64, GILT, M.METAL, n=8))
         if king:
             x = side * (0.024 + j * 0.048)
             parts.extend(
@@ -438,38 +467,32 @@ def breastplate(king):
             (1.063, 0.192, 0.141),
             (1.094, 0.145, 0.108),
         ]
-    parts = [rings(spline(profile, 37), PLUM if king else STEEL, M.METAL, n=60)]
+    shell = spline(profile, 57)
+    parts = [rings(shell, PLUM if king else STEEL, M.METAL, n=76)]
     for k in (1, -2):
         z, rx, ry = profile[k]
         parts.append(hoop((0, 0, z), (rx, ry), 0.017 if king else 0.0062, GOLD, M.METAL, n=60))
     for side in (-1, 1):
         for j in range(3):
-            p = np.array(
-                [
-                    [0.014, -0.167, 0.89],
-                    [0.049, -0.163, 0.904],
-                    [0.097, -0.15, 0.924],
-                    [0.141, -0.127, 0.954],
-                    [0.185, -0.092, 1.008],
-                ]
-            )
-            p[:, 2] -= j * 0.023
-            p[:, 0] -= j * 0.005
-            p[:, 0] *= side
-            p[:, 1] += j * 0.001
+            # Three tapered engraved feathers nest in the breastplate.
+            u = np.linspace(0, 1, 37)
+            angle = side * (0.073 + 0.012 * j + (0.902 - 0.061 * j) * u)
             if king:
-                p *= [3.38, 3.98, 2.4]
-                p[:, 2] -= 1.058
-            size = np.array([0.001, 0.008, 0.009, 0.006, 0.0005]) * (3 if king else 1)
+                z = 1.145 - 0.046 * j + 0.193 * u**1.49
+            else:
+                z = 0.897 - 0.023 * j + 0.093 * u**1.58
+            scale = 3.13 if king else 1
+            rx, ry = (np.interp(z, shell[:, 0], r) + 0.0023 * scale for r in shell.T[1:])
+            path = xyz(rx * np.sin(angle), -ry * np.cos(angle), z)
+            size = (0.00038 + 0.0082 * np.sin(pi * u) ** 0.65) * scale
             parts.append(
-                tube(
-                    p, size, BRONZE if j == 1 else GOLD, M.METAL, n=9, steps=21, flat=0.37, up=(0, 1, 0)
-                )
+                tube(path, size, BRONZE if j == 1 else GOLD, M.METAL, n=11, flat=0.466, up=(0, 1, 0))
             )
         if not king:
             p = np.array(
                 [
-                    [0.155, -0.122, 0.848],
+                    [0.132, -0.08, 0.798],
+                    [0.156, -0.099, 0.838],
                     [0.186, -0.094, 0.953],
                     [0.194, -0.069, 1.04],
                     [0.164, -0.025, 1.096],
@@ -480,6 +503,7 @@ def breastplate(king):
                 [
                     tube(p, 0.026, "603021", M.LEATHER, steps=16, n=12, flat=0.36, up=(0, 1, 0)),
                     button((side * 0.184, -0.109, 0.96), 0.009),
+                    button((side * 0.164, -0.109, 0.867), 0.0075),
                 ]
             )
     if king:
@@ -564,16 +588,21 @@ def scarf():
             + 0.031 * np.cos(14 * v + np.cos(2 * a) * 2)
             + 0.048 * np.cos(5 * a + v * 1.32)
         )
-        r -= 0.163 * (v - 0.53) ** 2
-        x = 0.184 * np.sin(a) * r
-        y = -0.176 * np.cos(a) * r
+        r -= 0.104 * (v - 0.53) ** 2
+        if layer == 1:
+            r -= 0.046 * gradient(v, 0.44, 0.03)
+        x = 0.187 * np.sin(a) * r
+        y = -0.189 * np.cos(a) * r
         z = center + 0.122 * (v - 0.48) + 0.013 * np.sin(3 * a + v * 1.17)
+        # Drape over the cuirass instead of going through the breastplate.
+        apron = gradient(z, 1.089, 0.985) * np.maximum(0, np.cos(a))
+        y -= apron * (0.019 + 0.019 * np.sin(a) ** 2)
         tint = 0.65 + 0.35 * np.sin(v * pi * 0.68) + 0.09 * np.cos(4 * a + 11 * v)
         c = rgb("cb1731" if not layer else "e22235") * tint[..., None]
         pts = xyz(x, y, z)
         parts.append(surface(pts, c, M.FABRIC, closed=True))
         for k in (0, -1):
-            parts.append(tube(pts[k], 0.0042, "94102d" if k == 0 else "ff6243", M.FABRIC, n=8))
+            parts.append(tube(pts[k], 0.0042, "94102d" if k == 0 else "f14033", M.FABRIC, n=8))
         if layer == 1:
             for j in range(27, 81):
                 line = pts[20, j : j + 2]
@@ -584,7 +613,7 @@ def scarf():
     parts.extend(
         [
             ball((-0.119, 0.102, 1.113), (0.092, 0.066, 0.094), RED, M.FABRIC),
-            brooch((-0.109, -0.161, 1.04), 0.038),
+            brooch((-0.093, -0.192, 1.042), 0.035).place(rot=(0, 0, -6)),
         ]
     )
     return merge(parts)
