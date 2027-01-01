@@ -4,6 +4,7 @@
 import os
 import tempfile
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 
@@ -84,15 +85,20 @@ def export(take, frames, path, audio=None, *, master=None, qp=18):
                 priming=0 if lossless else PRIMING,
             )
             movies.append((movie, tmp, file))
+        # The independent MOV encoder can work on the same immutable RGB frame
+        # while AVC and AAC advance in sequence. Join before requesting the
+        # next frame to bound memory and propagate any master error in order.
+        pool = stack.enter_context(ThreadPoolExecutor(max_workers=1)) if master is not None else None
         cursor = 0
         for i, frame in enumerate(frames):
             if frame.size != take.size or frame.mode != "RGB":
                 raise ValueError("Composite must return RGB at the original resolution")
             rgb = frame.tobytes()
+            pending = pool.submit(pack_rgb, rgb, take.size) if pool else None
             end = sample(i + 1)
             for movie, _, _ in movies:
                 if movie.master:
-                    packet = pack_rgb(rgb, take.size)
+                    packet = pending.result() if pending else pack_rgb(rgb, take.size)
                     samples = (
                         None if sound is None else sound[sample(i) * FRAME_BYTES : end * FRAME_BYTES]
                     )

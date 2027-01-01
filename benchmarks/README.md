@@ -138,6 +138,17 @@ A separate export test started with 24 already composited 1080 × 1920 RGB frame
 
 The matched Baseline streams were byte-identical after the file type box. The two containers added effectively the same cost. The uncompressed AVI reproduced every RGB byte and PCM sample. Its size would reach about 3.8 GB for 25.5 seconds. The lossy encoders use different quantizer scales. Decoded luma PSNR was 43.0 dB for H.264 and 41.5 dB for VP9 on this sample.
 
-In a second three-run test using the same inputs, the lossless RGB/PCM MOV writer took 1.149 s and the High Profile MP4 writer took 1.160 s. Writing both formats together took 2.306 s. Both files matched their respective individual exports byte for byte.
+In a second three-run test using the same inputs, the lossless RGB/PCM MOV writer took 1.149 s and the High Profile MP4 writer took 1.160 s. Writing both formats sequentially from a shared stream took 2.306 s. Both files matched their respective individual exports byte for byte.
+
+### Writing both files concurrently
+
+A follow-up used the same 24 RGB frames with High Profile QP 16, AAC LC and a lossless MOV. The test alternated the order of the two implementations with the 3D queue paused. Each row lists five timings after warm-up.
+
+| Schedule | Elapsed seconds | Median |
+| --- | --- | ---: |
+| Encode MP4 then MOV per frame | 2.566, 2.875, 3.096, 2.891, 2.948 | 2.891 s |
+| Overlap MP4 and MOV per frame | 1.487, 1.468, 2.402, 2.234, 1.952 | 1.952 s |
+
+Overlapping the encoders reduced median export time by 32.5% for this pair of outputs. Both files matched the sequential versions byte for byte in every trial. The native PNG encoder works on the current RGB buffer while the other thread processes H.264 and AAC. Both writers finish each frame before the next arrives. This avoids an extra queue of full-sized images. A single-format export uses the original path. The gain applies to encoding alone and depends on how much CPU time is also needed by compositing.
 
 The CLI supports the High Profile MP4 and the lossless MOV outputs. The other configurations were experimental timing probes. File sizes and timings for the lossy codecs depend on shot content and encoder settings.

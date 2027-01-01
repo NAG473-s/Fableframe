@@ -176,6 +176,29 @@ class Master(unittest.TestCase):
             self.assertIn(1 if i else 5, types)
         self.assertEqual(len(atoms(locate(mov.read_bytes(), b"moov"), b"trak")), 2)
 
+    def test_combined_matches_independent_movies(self):
+        for audio in (self.src, None):
+            with self.subTest(audio=bool(audio)):
+                pair = self.root / "together.mp4", self.root / "together.mov"
+                export(self.take, iter(self.pictures), pair[0], audio, master=pair[1], qp=16)
+                for path in pair:
+                    single = self.root / ("single" + path.suffix)
+                    export(self.take, iter(self.pictures), single, audio, qp=16)
+                    self.assertEqual(path.read_bytes(), single.read_bytes())
+
+    def test_failed_background_master_keeps_both_previous_files(self):
+        mp4, mov = self.root / "saved.mp4", self.root / "saved.mov"
+        mp4.write_bytes(b"old delivery")
+        mov.write_bytes(b"old master")
+        with (
+            patch("fableframe.media.pack_rgb", side_effect=RuntimeError("test failure")),
+            self.assertRaisesRegex(RuntimeError, "test failure"),
+        ):
+            export(self.take, self.pictures, mp4, self.src, master=mov)
+        self.assertEqual(mp4.read_bytes(), b"old delivery")
+        self.assertEqual(mov.read_bytes(), b"old master")
+        self.assertEqual(set(self.root.iterdir()), {mp4, mov, self.src})
+
     def test_audio_padding_and_trimming(self):
         self.assertEqual(soundtrack(self.src, 12003), self.pcm + bytes(12))
         self.assertEqual(soundtrack(self.src, 37), self.pcm[:148])
