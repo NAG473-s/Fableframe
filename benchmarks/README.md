@@ -60,3 +60,21 @@ The same machine also ran two isolated checks outside the 3D benchmark.
 - Compositing a selection of 42 full-resolution plates took 27.455 s in the previous serial implementation, 22.902 s with cached card orientations and 11.052 s with those caches and four processes. This was a single timing per configuration. Each run read the same plates and pre-rendered card artwork, applied the finish and graphics and hashed the resulting RGB frames in order. All three digests matched. The test excluded generating the card artwork and encoding a movie.
 
 These stages run once per output frame. The main 3D benchmark measures individual samples, of which the film uses 10 to 32 per frame.
+
+## Container and codec comparison
+
+A separate export test started with 24 already composited 1080 × 1920 RGB frames in memory and one second of 48 kHz stereo audio. The frames sampled different shots, with many more cuts than a normal second of the film. The four CPU cores were free for the test. The table shows wall-clock medians of three trials per format, including pixel conversion, audio encoding, packaging and buffered writes. Times exclude 3D rendering, compositing and independent playback checks.
+
+| Container | Video and audio | Time | File size |
+| --- | --- | ---: | ---: |
+| MP4 | OpenH264 High QP 18, AAC LC | 1.230 s | 4.45 MB |
+| MP4 | OpenH264 Constrained Baseline QP 18, AAC LC | 0.979 s | 4.93 MB |
+| 3GP | OpenH264 Constrained Baseline QP 18, AAC LC | 0.960 s | 4.93 MB |
+| AVI | Uncompressed BGR24, PCM16 | 0.121 s | 149.49 MB |
+| WebM | libvpx VP9 realtime, speed 5, quantizer 18, Opus | 2.113 s | 2.91 MB |
+
+The matched Baseline streams were byte-identical after the file type box. The two containers added effectively the same cost. The uncompressed AVI reproduced every RGB byte and PCM sample. Its size would reach about 3.8 GB for 25.5 seconds. The lossy encoders use different quantizer scales. Decoded luma PSNR was 43.0 dB for H.264 and 41.5 dB for VP9 on this sample.
+
+In a second three-run test using the same inputs, the lossless RGB/PCM MOV writer took 1.149 s and the High Profile MP4 writer took 1.160 s. Writing both formats together took 2.306 s. Both files matched their respective individual exports byte for byte.
+
+The CLI supports the High Profile MP4 and the lossless MOV outputs. The other configurations were experimental timing probes. File sizes and timings for the lossy codecs depend on shot content and encoder settings.
