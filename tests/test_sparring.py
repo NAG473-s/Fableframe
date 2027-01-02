@@ -77,6 +77,8 @@ class RehearsalTests(unittest.TestCase):
             166.5,
             177.52,
             180,
+            183.5,
+            184.25,
             189.5,
             205.25,
             208.5,

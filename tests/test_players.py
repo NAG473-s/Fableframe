@@ -12,10 +12,20 @@ from examples.firefly.portrait import eye, shapes
 from examples.sliding_boot import rehearsal as study
 from examples.sliding_boot.fencing import TIP, buckler, foil
 from examples.sliding_boot.motion import CONTACT, STOP, heel, reaction, strike
-from examples.sliding_boot.players import fitting, hair, kerchief, likeness, player, portrait, suit
+from examples.sliding_boot.players import (
+    clothes,
+    fitting,
+    hair,
+    kerchief,
+    likeness,
+    player,
+    portrait,
+    shoulder,
+    suit,
+)
 from examples.test663.actors import KNIGHT, Action, animate, grip_axes
 from examples.test663.props import point
-from fableframe import Expression, Material, Mouth, project
+from fableframe import Expression, Material, Mouth, project, surface_contact
 from fableframe.biped import SIDES
 from fableframe.geometry import normalize
 from fableframe.production import Take
@@ -138,6 +148,19 @@ class RehearsalTests(unittest.TestCase):
                 partner = study.world(1 - i, knights[1 - i].eyes)
                 self.assertGreater(np.linalg.norm(blade - partner, axis=1).min(), 0.8)
                 self.assertGreater(blade[:, 2].min(), 0.416)
+
+    def test_pauldrons_stay_on_the_sleeve_and_clear_the_rolled_collar(self):
+        for t in (0, 0.638, 1.58, 2.75, 3.218, 4.13):
+            for knight in study.cast(t):
+                p = knight.pose
+                _, _, collar, layers = clothes(knight.second)
+                scarf = collar.moved(p.deform_matrix("T2"))
+                for i, (side, sign) in enumerate(SIDES):
+                    with self.subTest(t=t, second=knight.second, arm=sign):
+                        shell = shoulder(p, side, sign)
+                        sleeve = layers[2 + 2 * i].deform(p)
+                        self.assertIsNone(surface_contact(shell, scarf))
+                        self.assertIsNotNone(surface_contact(shell, sleeve))
 
     def test_outer_lid_keeps_its_winding_on_both_fitted_faces(self):
         for side in (-1, 1):

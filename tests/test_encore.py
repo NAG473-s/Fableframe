@@ -9,6 +9,7 @@ import numpy as np
 from examples import sparring, test663
 from examples.firefly import portrait as face
 from examples.sliding_boot.boots import base
+from examples.sliding_boot.players import shoulder
 from examples.sliding_boot.silk import knot
 from examples.sparring.check import weapons
 from examples.sparring.king import eye
@@ -17,7 +18,7 @@ from examples.test663.cards import H, W, layout
 from examples.test663.faces import portrait
 from examples.test663.features import FacePose
 from examples.test663.hair import beard
-from examples.test663.wardrobe import boot, hands, shoulder
+from examples.test663.wardrobe import boot, hands
 from fableframe import merge, project, surface_contact
 from fableframe.production import Take
 
@@ -109,13 +110,9 @@ class EncoreTests(unittest.TestCase):
             hit = hammer.moved(swing)
             self.assertIsNone(surface_contact(prop, hit))
             self.assertIsNotNone(surface_contact(prop, hit.place(-0.015 * swing[:3, 1])))
-        for t in [10.47, 10.648, 11.132, 11.43]:
+        for t in [9.708, 9.75, 9.784, 9.83, 10.47, 10.648, 11.132, 11.43]:
             k, _ = closeups.take(t)
-            joint = k.pose.matrix("shoulder.R")
-            joint[:3, :3] = k.pose.matrix("clavicle.R")[:3, :3]
-            self.assertIsNone(
-                surface_contact(blade.moved(k.actor.weapon), shoulder(False, -1).moved(joint))
-            )
+            self.assertIsNone(surface_contact(blade.moved(k.actor.weapon), shoulder(k.pose, -1, "R")))
 
     def test_both_eyes_aim_at_the_same_mark_and_the_feet_remain_planted(self):
         for t in [

@@ -432,6 +432,28 @@ def clothes(second):
     return belt, armor, scarf, tuple(layer.refit(skeleton) for layer in skins)
 
 
+@lru_cache(maxsize=2)
+def spaulder(side):
+    """Fit the same engraved dome over the arm without piercing the collar."""
+
+    def shape(points):
+        x, y, z = points.T
+        # A rounded return on the inside leaves room for the raised neck
+        # roll. Keep the outside edge back from the shield on the parry.
+        u = side * x
+        lip = 0.036 * np.logaddexp(0, (-u - 0.012) / 0.036)
+        lift = 1 - face.smooth((u + 0.01) / 0.126)
+        return xyz(x + side * (lip + 0.024 * lift), y, z - 0.014)
+
+    return kit.shoulder(False, side).deformed(shape)
+
+
+def shoulder(pose, side, sign):
+    joint = pose.matrix("shoulder." + sign)
+    joint[:3, :3] = pose.matrix("clavicle." + sign)[:3, :3]
+    return spaulder(side).moved(joint)
+
+
 def suit(knight, *, blade=None, guard=None, tails=None):
     if blade is None:
         blade = sword().place(scale=(0.919, 0.937, 0.826))
@@ -451,10 +473,8 @@ def suit(knight, *, blade=None, guard=None, tails=None):
     ]
     boots = []
     for side, sign in SIDES:
-        joint = p.matrix("shoulder." + sign)
-        joint[:3, :3] = p.matrix("clavicle." + sign)[:3, :3]
         parts += [
-            kit.shoulder(False, side).moved(joint),
+            shoulder(p, side, sign),
             kit.guards(False, True).moved(
                 p.matrix("foreTwist." + sign) @ transform((0, 0, 0.59 * actor.body.forearm))
             ),

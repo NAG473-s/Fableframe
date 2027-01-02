@@ -6,12 +6,12 @@ from functools import lru_cache
 import numpy as np
 
 from examples.sliding_boot.boots import base
-from examples.sliding_boot.players import clothes
+from examples.sliding_boot.players import clothes, shoulder
 from examples.sliding_boot.silk import strip, tails
 from examples.test663.duel import BLOCK, COUNTER, A, B
 from examples.test663.hair import beard
 from examples.test663.props import shield, sword
-from examples.test663.wardrobe import boot, guards, hands, shoulder
+from examples.test663.wardrobe import boot, guards, hands
 from fableframe import merge, surface_contact
 from fableframe.biped import SIDES
 from fableframe.geometry import surface, transform
@@ -90,6 +90,8 @@ def check_surfaces(f, pair, *, full=True):
         ("shield and hammer", disc, hammer),
         ("blade and shield", blade, disc),
         ("shield and bracer", disc, cuff),
+        ("shield and left shoulder", disc, shoulder(p, 1, "L").moved(A)),
+        ("sword and right shoulder", blade, shoulder(p, -1, "R").moved(A)),
     ]
     if full:
         whiskers = merge([chunk.deform(k.pose) for chunk in beard()])
@@ -124,12 +126,10 @@ def check_scarf(f, pair):
         ("sleeves", merge([layer.deform(p) for layer in layers[2:]])),
     ]
     for side, sign in SIDES:
-        pad = p.matrix("shoulder." + sign)
-        pad[:3, :3] = p.matrix("clavicle." + sign)[:3, :3]
         cuff = p.matrix("foreTwist." + sign) @ transform((0, 0, 0.59 * k.actor.body.forearm))
         pieces.extend(
             [
-                (sign + " shoulder", shoulder(False, side).moved(pad)),
+                (sign + " shoulder", shoulder(p, side, sign)),
                 (sign + " bracer", guards(False, True).moved(cuff)),
                 (sign + " glove", hands(k.actor, side, sign)),
             ]
