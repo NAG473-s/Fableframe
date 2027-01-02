@@ -131,6 +131,7 @@ class Take:
                 "acting.py",
                 "animation.py",
                 "camera.py",
+                "contact.py",
                 "lamps.py",
                 "edit.py",
                 "production.py",

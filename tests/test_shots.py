@@ -135,4 +135,6 @@ class ShotCache(unittest.TestCase):
         self.assertEqual(affected("duel.py"), [*range(36, 90), *range(172, 264)])
         self.assertEqual(affected("reward.py"), list(range(354, 514)))
         self.assertEqual(affected("props.py"), list(range(612)))
+        self.assertEqual(affected("contact.py"), list(range(612)))
+        self.assertEqual(affected("finish.py"), [])
         self.assertEqual(affected("titles.py"), [])
