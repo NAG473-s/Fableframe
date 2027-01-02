@@ -440,6 +440,28 @@ from meshes with identical topology and vertex order. Call
 `deform(smile=0.7, blink=0.2)` on that object. The new mesh interpolates
 positions and normals while keeping the neutral UVs, colours and materials.
 
+### Following another actor
+
+Use `GazeTrack` to choreograph quick changes of attention between moving
+targets. Each cue gives the arrival time and target name. The optional third
+value sets the travel time in seconds. The default is 0.085 seconds. Give
+the head its own slower keys so the eyes can lead the turn.
+
+```python
+from fableframe import Expression, GazeTrack
+
+look = GazeTrack((0, "grip"), (0.62, "partner", 0.104), (1.72, "grip"))
+midpoint = (pose.point("eye.R") + pose.point("eye.L")) / 2
+target = look.at(t, midpoint, {"grip": prop_position, "partner": other.point("eye.L")})
+Expression(smile=0.36).apply(pose, target)
+```
+
+All positions must be in the same space. The eyes follow the current target
+until the next transition starts. A smooth angular sweep and a change of
+inverse distance move both eyes toward the same new point. Overlapping moves
+are rejected. Place a third target along the way for opposite directions.
+The face rig still limits rotations, so turn the head for large changes.
+
 ### Eye reflections
 
 Use `Material.CORNEA` for a moving reflection. Set the iris centre to UV

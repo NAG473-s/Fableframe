@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Fableframe — a small, headless studio for character animation."""
 
-from .acting import BlendShapes, Expression, Mouth, VisemeTrack
+from .acting import BlendShapes, Expression, GazeTrack, Mouth, VisemeTrack
 from .animation import SpringTrack
 from .biped import Anatomy, fingers, human_skeleton
 from .camera import CameraTrack, orbit, project, pull_focus, unproject
@@ -23,6 +23,7 @@ __all__ = [
     "Expression",
     "Foot",
     "FrameRange",
+    "GazeTrack",
     "Joint",
     "Lamp",
     "Lighting",

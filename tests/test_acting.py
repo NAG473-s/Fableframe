@@ -6,7 +6,7 @@ from dataclasses import astuple
 
 import numpy as np
 
-from fableframe import BlendShapes, Expression, Mouth, VisemeTrack, human_skeleton
+from fableframe import BlendShapes, Expression, GazeTrack, Mouth, VisemeTrack, human_skeleton
 from fableframe.acting import VISEMES
 from fableframe.animation import blink
 from fableframe.geometry import ball, surface
@@ -74,6 +74,75 @@ class Acting(unittest.TestCase):
             Expression(blink_left=1.2)
         with self.assertRaises(ValueError):
             Expression(smile=-1.2)
+
+    def test_saccade_distance_and_angular_motion_are_independent(self):
+        track = GazeTrack((0, "flag"), (1, "hand", 0.125), (2, "friend"))
+        up = np.array([3, 5, 8], float)
+        targets = {
+            "flag": np.add(up, (0, -10, 0)),
+            "hand": np.add(up, (1, 0, 0)),
+            "friend": np.add(up, (0, 0, 2)),
+        }
+        np.testing.assert_array_equal(track.at(-1, up, targets), targets["flag"])
+        np.testing.assert_array_equal(track.at(0.875, up, targets), targets["flag"])
+        np.testing.assert_array_equal(track.at(1.0, up, targets), targets["hand"])
+        np.testing.assert_array_equal(track.at(2.5, up, targets), targets["friend"])
+        middle = track.at(0.9375, up, targets) - up
+        self.assertAlmostEqual(np.linalg.norm(middle), 1 / 0.55)
+        np.testing.assert_allclose(middle / middle[0], [1, -1, 0])
+        events = np.linspace(0.875, 1, 21)
+        angles = []
+        for t in events:
+            x, y, _ = track.at(t, up, targets) - up
+            angles.append(np.arctan2(x, -y))
+        self.assertTrue(np.all(np.diff(angles) > 0))
+        self.assertLess(angles[1], 0.002)
+        self.assertLess(np.pi / 2 - angles[-2], 0.002)
+        self.assertAlmostEqual(angles[4] + angles[-5], np.pi / 2)
+
+    def test_still_eye_direction_changes_distance_with_moving_targets(self):
+        track = GazeTrack((0, "a"), (1, "b", 0.25))
+        for t in (0.875, 1.3, 1.0, 0.875, -1.0):
+            origin = np.array([t, 0, 1.4])
+            targets = {"a": np.add(origin, (0, -0.25, 0)), "b": np.add(origin, (0, -1.0, 0))}
+            point = track.at(t, origin, targets)
+            length = 0.4 if t == 0.875 else 1 if t >= 1 else 0.25
+            np.testing.assert_allclose(point, np.add(origin, (0, -length, 0)))
+            point[:] = 0
+            self.assertEqual(targets["a"][1], -0.25)
+            self.assertEqual(targets["b"][1], -1)
+
+    def test_gaze_rejects_bad_keys_or_ambiguous_interpolation(self):
+        for args in (
+            (),
+            ((0,),),
+            ((0, ""),),
+            ((0, "a"), (0.04, "b")),
+            ((1, "a"), (0.4, "b")),
+            ((0, "a"), (1, "b", 0)),
+            ((0, "a"), (1, "b", np.inf)),
+            ((np.nan, "a"),),
+        ):
+            with self.assertRaises(ValueError):
+                GazeTrack(*args)
+        with self.assertRaises(ValueError):
+            GazeTrack((0, "a"), duration=0)
+        track = GazeTrack((0, "a"), (1, "b"))
+        targets = {"a": (0, 0, -1), "b": (0, 0, 1)}
+        for t, origin, points in [
+            (np.nan, (0, 0, 0), targets),
+            (0, (np.inf, 0, 0), targets),
+            (0, (0, 0, 0), {}),
+            (0, (0, 0, 0), {"a": (np.nan, 2, 3)}),
+            (0, (0, 0, -1), targets),
+            (0.956, (0, 0, 0), targets),
+        ]:
+            with self.assertRaises(ValueError):
+                track.at(t, origin, points)
+        valid = GazeTrack((0, "a"), (0.5, "side"), (1, "b"))
+        p = valid.at(0.955, (0, 0, 0), {**targets, "side": (0, 1, 0)})
+        self.assertAlmostEqual(np.linalg.norm(p), 1)
+        self.assertTrue(p[1] > 0 and p[2] > 0)
 
     def test_speech_envelope_and_seal(self):
         take = VisemeTrack(

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Reusable facial controls, timed speech poses and matching-topology blend shapes."""
 
+from bisect import bisect_right
 from dataclasses import astuple, dataclass
-from math import atan2, degrees, hypot, isfinite
+from math import atan2, cos, degrees, hypot, isfinite, sin
 
 import numpy as np
 
@@ -150,6 +151,83 @@ class Expression:
                 -side * 11 * mouth.roundness,
             )
         return pose.turn_many(rotations)
+
+
+class GazeTrack:
+    """Timed fixations on named, moving 3D targets.
+
+    Each key gives the arrival time and target name. A third value overrides
+    the duration of the incoming saccade in seconds. Endpoints are sampled
+    live in the same space as the midpoint of the two eyes. Use that space
+    for the returned point when calling Expression.apply.
+    """
+
+    def __init__(self, *keys, duration=0.085):
+        if not keys:
+            raise ValueError("Provide at least one gaze target")
+        if not isfinite(duration) or duration <= 0:
+            raise ValueError("Expected a positive saccade duration")
+        cues = []
+        for key in keys:
+            if len(key) not in (2, 3):
+                raise ValueError("A gaze cue needs time, target and optional duration")
+            time, name = key[:2]
+            length = key[2] if len(key) == 3 else duration
+            if not isinstance(name, str) or not name or not isfinite(time):
+                raise ValueError("Expected a finite gaze time and nonempty target name")
+            if not isfinite(length) or length <= 0:
+                raise ValueError("Expected a positive saccade duration")
+            if cues and (time <= cues[-1][0] or length > time - cues[-1][0] + 1e-10):
+                raise ValueError("Saccades must be ordered without overlap")
+            cues.append((time, name, length))
+        self.keys = tuple(cues)
+
+    def at(self, t, origin, targets):
+        """Return the common 3D fixation point for the current time."""
+        if not isfinite(t):
+            raise ValueError("Expected finite gaze time")
+        origin = np.asarray(origin, dtype=float)
+        if origin.shape != (3,) or not np.isfinite(origin).all():
+            raise ValueError("Expected a finite midpoint of the eyes")
+
+        def point(i):
+            name = self.keys[i][1]
+            if name not in targets:
+                raise ValueError(f"Missing gaze target {name!r}")
+            target = np.array(targets[name], dtype=float)
+            if target.shape != (3,) or not np.isfinite(target).all():
+                raise ValueError("Expected a finite gaze target")
+            radius = np.linalg.norm(target - origin)
+            if not isfinite(radius) or radius < 1e-8:
+                raise ValueError("Gaze target must be distinct from the eye midpoint")
+            return target, radius
+
+        i = bisect_right(self.keys, t, key=lambda cue: cue[0])
+        a, near = point(max(0, i - 1))
+        if i == 0 or i == len(self.keys):
+            return a
+        time, _, duration = self.keys[i]
+        if t <= time - duration:
+            return a
+        b, far = point(i)
+        u = 1 - (time - t) / duration
+        # A minimum-jerk profile starts and ends with zero angular
+        # velocity and acceleration relative to the moving fixations.
+        w = u**3 * (10 + u * (-15 + 6 * u))
+        x, y = (a - origin) / near, (b - origin) / far
+        dot = float(x @ y)
+        tangent = y - x * dot
+        sine = np.linalg.norm(tangent)
+        if sine < 1e-9:
+            if dot < 0:
+                raise ValueError("Use an intermediate fixation for opposite targets")
+            axis = x
+        else:
+            angle = atan2(sine, dot) * w
+            axis = cos(angle) * x + sin(angle) / sine * tangent
+        # Interpolate inverse distance so a long move from a near prop
+        # to a distant partner does not snap the eyes out of convergence.
+        return origin + axis / ((1 - w) / near + w / far)
 
 
 class BlendShapes:
