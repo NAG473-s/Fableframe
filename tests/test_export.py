@@ -251,6 +251,135 @@ class Master(unittest.TestCase):
                     export(self.take, iter(self.pictures), single, audio, qp=16)
                     self.assertEqual(path.read_bytes(), single.read_bytes())
 
+    def test_mp4_copies_share_the_composite_and_aac_clock(self):
+        for audio in (self.src, None):
+            with self.subTest(audio=bool(audio)):
+                events = []
+
+                def once():
+                    for i, picture in enumerate(self.pictures):
+                        events.append(i)
+                        yield picture
+
+                primary = self.root / "hq.mp4"
+                copies = [(20, self.root / "small.MP4"), (27, self.root / "review.mp4")]
+                lossless = self.root / "source.mov"
+                calls = []
+                real = Compact.access_unit
+
+                def access_unit(codec, unit):
+                    calls.append(codec)
+                    return real(codec, unit)
+
+                with patch.object(Compact, "access_unit", access_unit):
+                    export(self.take, once(), primary, audio, qp=18, copies=copies, master=lossless)
+                self.assertEqual(events, [0, 1, 2])
+                self.assertEqual(len(calls), 14 if audio else 0)
+                self.assertLessEqual(len(set(calls)), 1)
+                for q, path in [(18, primary), *copies, (18, lossless)]:
+                    one = self.root / ("separate" + path.suffix)
+                    export(self.take, iter(self.pictures), one, audio, qp=q)
+                    self.assertEqual(one.read_bytes(), path.read_bytes())
+
+    def test_mp4_copies_keep_trim_and_padding_synchronized(self):
+        span = FrameRange(1, 3)
+        primary, second = self.root / "original.mp4", self.root / "copy.mp4"
+        export(self.take, self.pictures[1:], primary, self.src, copies=((25, second),), span=span)
+        independent = self.root / "single.mp4"
+        export(self.take, self.pictures[1:], independent, self.src, qp=25, span=span)
+        self.assertEqual(second.read_bytes(), independent.read_bytes())
+        for path in (primary, second):
+            _, audio = atoms(locate(path.read_bytes(), b"moov"), b"trak")
+            self.assertEqual(
+                struct.unpack_from(">QQ", locate(audio, b"edts", b"elst"), 8), (8000, 1600)
+            )
+
+    def test_reject_conflicting_outputs_before_reading_any_frames(self):
+        primary = self.root / "main.mp4"
+        small = self.root / "review.mp4"
+        alias = self.root / "link.mp4"
+        alias.symlink_to(primary)
+
+        def unopened():
+            raise AssertionError("Unexpected frame read")
+            yield
+
+        for copies in (
+            [(19, primary)],
+            [(19, alias)],
+            [(20, small), (19, small)],
+            [(18, small)],
+            [(0, small)],
+            [(52, small)],
+            [(True, small)],
+            [(2.5, small)],
+            [(22, self.root / "other.mov")],
+            [(19, small), (19, self.root / "another.mp4")],
+            [(i + 20, self.root / f"{i}.mp4") for i in range(4)],
+            [(19,)],
+            "x",
+        ):
+            with self.subTest(copies=copies), self.assertRaises(ValueError):
+                export(self.take, unopened(), primary, copies=copies)
+        with self.assertRaises(ValueError):
+            export(self.take, unopened(), self.root / "one.mov", copies=[(20, small)])
+        with self.assertRaises(ValueError):
+            export(self.take, unopened(), primary, small, copies=[(20, small)])
+        self.assertFalse(primary.exists())
+        self.assertFalse(small.exists())
+
+    def test_failed_secondary_encoder_preserves_every_previous_movie(self):
+        primary = self.root / "main.mp4"
+        extra = self.root / "review.mp4"
+        master = self.root / "main.mov"
+        files = (primary, extra, master)
+        for file in files:
+            file.write_bytes(file.name.encode())
+        original = Compact.picture
+
+        def fail_in_copy(codec, rgb):
+            if codec.audio is None:
+                raise RuntimeError("secondary encoder failed")
+            return original(codec, rgb)
+
+        with (
+            patch.object(Compact, "picture", fail_in_copy),
+            self.assertRaisesRegex(RuntimeError, "secondary encoder failed"),
+        ):
+            export(
+                self.take, iter(self.pictures), primary, self.src, copies=[(24, extra)], master=master
+            )
+        self.assertEqual(set(self.root.iterdir()), {self.src, *files})
+        for file in files:
+            self.assertEqual(file.read_bytes(), file.name.encode())
+
+    def test_cli_copies_validate_before_render_and_reach_the_writer(self):
+        from fableframe.__main__ import main
+
+        args = [
+            "fableframe",
+            "examples.pose_study",
+            str(self.root / "take.mp4"),
+            "--also-mp4",
+            "24",
+            str(self.root / "take.mp4"),
+        ]
+        with (
+            patch("sys.argv", args),
+            patch("fableframe.__main__.Production") as cls,
+            patch("sys.stderr"),
+            self.assertRaises(SystemExit) as exc,
+        ):
+            main()
+        self.assertEqual(exc.exception.code, 2)
+        cls.return_value.prepare.assert_not_called()
+        args[-1] = str(self.root / "preview.mp4")
+        with patch("sys.argv", args), patch("fableframe.__main__.Production") as cls:
+            main()
+        self.assertEqual(
+            cls.return_value.video.call_args.kwargs["copies"], [(24, self.root / "preview.mp4")]
+        )
+
     def test_failed_background_master_keeps_both_previous_files(self):
         mp4, mov = self.root / "saved.mp4", self.root / "saved.mov"
         mp4.write_bytes(b"old delivery")

@@ -48,26 +48,49 @@ def soundtrack(path, count, *, start=0):
     return samples[:count].tobytes().ljust(count * FRAME_BYTES, b"\x00")
 
 
-def export(take, frames, path, audio=None, *, master=None, qp=18, span=None):
-    """Stream both outputs from the same pixels. Publish only completed tracks."""
+def destinations(path, audio=None, *, master=None, qp=18, copies=()):
+    """Validate all outputs before rendering. None selects lossless MOV."""
     path = Path(path)
-    files = [path]
-    if path.suffix.lower() not in (".mp4", ".mov"):
-        raise ValueError("Expected an MP4 or MOV destination")
-    if master is not None:
-        if path.suffix.lower() != ".mp4" or Path(master).suffix.lower() != ".mov":
-            raise ValueError("A companion master needs an MP4 destination and a MOV path")
-        files.append(Path(master))
-    if len({file.resolve() for file in files}) != len(files):
-        raise ValueError("Each movie needs its own destination")
-    if audio and Path(audio).resolve() in {file.resolve() for file in files}:
-        raise ValueError("The soundtrack cannot be an output path")
-    w, h = take.size
     compact = path.suffix.lower() == ".mp4"
+    if not compact and path.suffix.lower() != ".mov":
+        raise ValueError("Expected an MP4 or MOV destination")
+    if type(qp) is not int or not 1 <= qp <= 51:
+        raise ValueError("AVC quantizer must be an integer between 1 and 51")
+    files = [(path, qp if compact else None)]
+    if not isinstance(copies, (tuple, list)) or len(copies) > 3:
+        raise ValueError("Use a list or tuple of up to three additional MP4 outputs")
+    for item in copies:
+        if not isinstance(item, (tuple, list)) or len(item) != 2:
+            raise ValueError("Provide a quantizer and path per additional MP4")
+        quality, name = item
+        if not compact or Path(name).suffix.lower() != ".mp4":
+            raise ValueError("Additional encodes require MP4 destinations")
+        if type(quality) is not int or not 1 <= quality <= 51:
+            raise ValueError("AVC quantizer must be an integer between 1 and 51")
+        if any(quality == previous for _, previous in files):
+            raise ValueError("Choose a different quantizer for each MP4")
+        files.append((Path(name), quality))
+    if master is not None:
+        if not compact or Path(master).suffix.lower() != ".mov":
+            raise ValueError("A companion master needs an MP4 destination and a MOV path")
+        files.append((Path(master), None))
+    resolved = {file.resolve() for file, _ in files}
+    if len(resolved) != len(files):
+        raise ValueError("Each movie needs its own destination")
+    if audio and Path(audio).resolve() in resolved:
+        raise ValueError("The soundtrack cannot be an output path")
+    if any(file.is_dir() for file, _ in files):
+        raise ValueError("A movie destination is a directory")
+    return files
+
+
+def export(take, frames, path, audio=None, *, master=None, qp=18, span=None, copies=()):
+    """Stream distinct MOV and MP4 encodes from the same pixels and one audio clock."""
+    files = destinations(path, audio, master=master, qp=qp, copies=copies)
+    w, h = take.size
+    compact = files[0][1] is not None
     if max(w, h) > 65535 or (compact and (min(w, h) < 16 or max(w, h) > 8192)):
         raise ValueError("Frame dimensions outside codec limits")
-    if not 1 <= qp <= 51:
-        raise ValueError("AVC quantizer must be between 1 and 51")
 
     selected = (FrameRange(0, take.count) if span is None else span).indices(take)
     count = len(selected)
@@ -80,13 +103,17 @@ def export(take, frames, path, audio=None, *, master=None, qp=18, span=None):
 
     sound = soundtrack(audio, sample(count), start=first) if audio else None
     with ExitStack() as stack:
-        codec = None
-        if compact:
-            codec = Compact(take.size, take.fps, sound is not None, qp)
-            stack.callback(codec.close)
+        codecs = []
         movies = []
-        for file in files:
-            lossless = file.suffix.lower() == ".mov"
+        for file, quantizer in files:
+            lossless = quantizer is None
+            if lossless:
+                codecs.append(None)
+            else:
+                # The primary encoder supplies identical AAC packets to all MP4s.
+                codec = Compact(take.size, take.fps, not codecs and sound is not None, quantizer)
+                stack.callback(codec.close)
+                codecs.append(codec)
             file.parent.mkdir(parents=True, exist_ok=True)
             folder = stack.enter_context(tempfile.TemporaryDirectory(dir=file.parent))
             tmp = Path(folder) / "movie"
@@ -102,39 +129,48 @@ def export(take, frames, path, audio=None, *, master=None, qp=18, span=None):
                 first_frame=selected.start,
             )
             movies.append((movie, tmp, file))
-        # The independent MOV encoder can work on the same immutable RGB frame
-        # while AVC and AAC advance in sequence. Join before requesting the
-        # next frame to bound memory and propagate any master error in order.
-        pool = stack.enter_context(ThreadPoolExecutor(max_workers=1)) if master is not None else None
+
+        def picture(codec, rgb):
+            if codec is None:
+                return pack_rgb(rgb, take.size), True
+            return codec.picture(rgb)
+
+        # Each worker gets the same immutable bytes and an independent video
+        # encoder. Join every picture before advancing any encoder to the next
+        # frame. ExitStack drains workers before closing their native handles.
+        pool = None
+        if len(files) > 1:
+            pool = stack.enter_context(ThreadPoolExecutor(max_workers=len(files) - 1))
         cursor = 0
         for i, frame in enumerate(frames):
             if frame.size != take.size or frame.mode != "RGB":
                 raise ValueError("Composite must return RGB at the original resolution")
             rgb = frame.tobytes()
-            pending = pool.submit(pack_rgb, rgb, take.size) if pool else None
+            pending = [pool.submit(picture, codec, rgb) for codec in codecs[1:]]
+            encoded = [picture(codecs[0], rgb)]
             end = sample(i + 1)
-            for movie, _, _ in movies:
+            units = []
+            if compact and sound is not None:
+                while cursor < end + PRIMING:
+                    unit = sound[cursor * FRAME_BYTES : (cursor + 1024) * FRAME_BYTES]
+                    units.append(codecs[0].access_unit(unit.ljust(4096, b"\x00")))
+                    cursor += 1024
+            encoded.extend(job.result() for job in pending)
+            for (movie, _, _), (packet, key) in zip(movies, encoded, strict=True):
                 if movie.master:
-                    packet = pending.result() if pending else pack_rgb(rgb, take.size)
                     samples = (
                         None if sound is None else sound[sample(i) * FRAME_BYTES : end * FRAME_BYTES]
                     )
                     movie.append(packet, sound=samples)
                 else:
-                    packet, key = codec.picture(rgb)
-                    units = []
-                    if sound is not None:
-                        while cursor < end + PRIMING:
-                            unit = sound[cursor * FRAME_BYTES : (cursor + 1024) * FRAME_BYTES]
-                            units.append(codec.access_unit(unit.ljust(4096, b"\x00")))
-                            cursor += 1024
                     movie.append(packet, key, units)
             if i % 48 == 0 or i + 1 == count:
                 print(f"Encoded {i + 1}/{count}", flush=True)
-        for movie, _, _ in movies:
-            if not movie.master:
+        for (movie, _, _), codec in zip(movies, codecs, strict=True):
+            if codec is not None:
                 movie.avcc = codec.config(movie.video.sizes)
             movie.finish()
             movie.file.close()
+
         for _, tmp, file in movies:
             os.replace(tmp, file)

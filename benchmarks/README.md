@@ -349,6 +349,44 @@ A second comparison used all 612 frames in order, read into memory from the fini
 
 The Baseline files matched byte for byte after the 32-byte file type box. An earlier pass with overlapping local work gave medians of 26.38 s for MP4 and 26.46 s for 3GP. Timing varied enough that the numbers do not establish a speed advantage for either container. The High Profile file matched the [published MP4](../films/Test-663.mp4) exactly. Decoding the AVI recovered the exact pixels and PCM audio. Luma PSNR over the complete sequence was 43.53 dB for the H.264 encodes and 43.77 dB for VP9, calculated from decoded RGB with Rec. 709 coefficients. These measurements cover the export stage only.
 
+### Several MP4 deliveries from a single composite
+
+The Dullahan uses a high-quality local MP4 and a smaller upload copy. A
+short test encoded three files per passage at QP 14, 19 and 22, using
+independent calls to the original exporter and a pass with two extra
+`--also-mp4` destinations. Each file used 1080 × 1920, 24 fps and 48 kHz
+stereo audio. The tests used the same prepared plates from `99bb5da`, one
+compositor and a four-CPU Linux host with other renders in progress. The
+first and third passages ran the shared version first. The middle passage
+ran the individual exports first.
+
+| Frames, stop excluded | Separate exports, CPU seconds | Shared export, CPU seconds |
+| --- | ---: | ---: |
+| 22–36 | 22.894 | 9.568 |
+| 143–159 | 24.622 | 9.502 |
+| 253–265 | 15.585 | 6.690 |
+
+All nine pairs of MP4 files were byte identical. The total measured CPU
+time fell from 63.101 to 25.760 seconds for this selection. The measurements
+include compositing, encoders, container writing and the workers in the
+process. They exclude 3D rendering. These are short individual trials, so
+the results do not predict the savings for a complete film.
+
+```sh
+# Once the clean plates are available, time each export with time -p.
+# Repeat with --frames 143 159 and --frames 253 265 for the other passages.
+for qp in 14 19 22
+do
+    uv run --frozen python -m fableframe examples.dullahan "renders/single-$qp.mp4" --qp "$qp" --frames 22 36
+done
+uv run --frozen python -m fableframe examples.dullahan renders/group-14.mp4 --qp 14 --frames 22 36 \
+  --also-mp4 19 renders/group-19.mp4 --also-mp4 22 renders/group-22.mp4
+for qp in 14 19 22
+do
+    cmp "renders/single-$qp.mp4" "renders/group-$qp.mp4"
+done
+```
+
 ### Repeated mesh placement
 
 `OPENBLAS_NUM_THREADS=1 uv run --frozen python -m benchmarks.instances` alternates

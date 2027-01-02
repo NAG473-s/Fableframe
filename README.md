@@ -412,6 +412,23 @@ cleanup of the exact temporary name printed before launch.
 
 The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. The same encoder writes the renderer’s RGB plate cache. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.
 
+To make a high-quality MP4 and a smaller upload copy together, use
+`--also-mp4 QP PATH`. For example, render a single shot from The Dullahan with
+the same mix and captions at both quality levels.
+
+```sh
+uv run --frozen python -m fableframe examples.dullahan renders/ward.mp4 \
+  --shot 2 --jobs 4 --qp 14 --also-mp4 22 renders/ward-small.mp4
+```
+
+The exporter composites each picture once and feeds the same RGB bytes to
+independent video encoders. It encodes the audio once, including trims and
+encoder delay. Up to three extra MP4 destinations can share this pass and
+an optional MOV master. Choose a distinct path and quantizer for each MP4.
+A quantizer controls quality, so the file size depends on the shot. Use a
+higher value to reduce the size. In Python the equivalent keyword argument
+to `Production.video` is `copies=[(22, "renders/ward-small.mp4")]`.
+
 The [compact encoder](fableframe/media/compact.cpp) converts RGB to limited-range Rec. 709 YUV 4:2:0 and calls OpenH264 for AVC High Profile and VisualOn for AAC LC. Use `--qp 18` for the default quality. Lower settings increase quality and file size. The exporter checks the finished AVC data rate and bursts against High Profile limits and raises the declared level when necessary. The codec libraries are separate dependencies with their own licensing terms. For headers in a custom installation, set `FABLEFRAME_CODEC_PREFIX` to its prefix and make both libraries available to the system linker.
 
 Both formats use Fableframe's [movie writer](fableframe/media/isobmff.py). It interleaves audio and video, builds seek tables and accounts for AAC encoder delay. Use a 16-bit mono or stereo PCM WAV as `AUDIO`. The exporter converts it to 48 kHz stereo, adding silence or trimming to the frame count as needed. Supply a 48 kHz stereo file at the target duration for sample-exact master audio. Omit `AUDIO` or pass `--silent` for a video-only file.

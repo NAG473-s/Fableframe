@@ -6,6 +6,7 @@ import importlib
 from pathlib import Path
 
 from .edit import FrameRange
+from .media import destinations
 from .parts import receive_parts, write_part
 from .production import Production, Take, atomic_png
 
@@ -48,6 +49,14 @@ def main():
     parser.add_argument("--clean-plate", action="store_true", help="Skip screen overlays")
     parser.add_argument("--master", type=Path, help="Also write a lossless MOV when producing MP4")
     parser.add_argument("--qp", type=int, default=18, help="H.264 quantizer, 1 to 51. Lower is finer.")
+    parser.add_argument(
+        "--also-mp4",
+        nargs=2,
+        action="append",
+        default=[],
+        metavar=("QP", "PATH"),
+        help="Encode an additional MP4 at a different quantizer in the same pass (up to three)",
+    )
     parser.add_argument("--silent", action="store_true", help="Skip soundtrack")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
@@ -81,6 +90,8 @@ def main():
         parser.error("--master needs an MP4 destination and a MOV path")
     if not 1 <= args.qp <= 51:
         parser.error("Use a quantizer between 1 and 51")
+    if args.also_mp4 and suffix != ".mp4":
+        parser.error("--also-mp4 needs a primary MP4 destination")
     spec = importlib.import_module(args.module)
     size = args.size or spec.SIZE
     fps = args.fps if args.fps is not None else spec.FPS
@@ -102,12 +113,20 @@ def main():
             soundtrack = None if args.silent else getattr(spec, "AUDIO", None)
             if soundtrack and not Path(soundtrack).is_file():
                 raise FileNotFoundError(f"Missing audio source {soundtrack}")
+            copies = [(int(quality), Path(file)) for quality, file in args.also_mp4]
+            destinations(args.output, soundtrack, master=args.master, qp=args.qp, copies=copies)
             if args.from_parts:
                 receive_parts(production, args.from_parts)
             else:
                 production.prepare(jobs=args.jobs, span=span)
             production.video(
-                args.output, soundtrack, master=args.master, qp=args.qp, jobs=args.jobs, span=span
+                args.output,
+                soundtrack,
+                master=args.master,
+                qp=args.qp,
+                jobs=args.jobs,
+                span=span,
+                copies=copies,
             )
     except (ValueError, FileNotFoundError, RuntimeError) as err:
         parser.error(str(err))

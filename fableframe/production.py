@@ -347,10 +347,10 @@ class Production:
             while pending:
                 yield pending.popleft().result()
 
-    def video(self, path, audio=None, *, master=None, qp=18, jobs=1, span=None):
+    def video(self, path, audio=None, *, master=None, qp=18, jobs=1, span=None, copies=()):
         self._indices(span)
         with closing(self.frames(jobs, span=span)) as frames:
-            export(self.take, frames, path, audio, master=master, qp=qp, span=span)
+            export(self.take, frames, path, audio, master=master, qp=qp, span=span, copies=copies)
 
 
 def worker_threads(jobs):
