@@ -76,6 +76,58 @@ class Master(unittest.TestCase):
         self.take = Take(SimpleNamespace(DURATION=0.25), (96, 64), 12)
         self.pictures = list(frames(3, self.take.size))
 
+    def test_jpeg_and_png_cli_deliveries_share_a_lossless_plate(self):
+        from PIL.JpegImagePlugin import get_sampling
+
+        from fableframe.__main__ import main
+
+        target = self.root / "stills"
+        cache = self.root / "plates"
+        for name in ("first.JPEG", "second.jpg", "last.png"):
+            path = target / name
+            args = [
+                "fableframe",
+                "examples.pose_study",
+                str(path),
+                "--time",
+                "0.5",
+                "--size",
+                "96x64",
+                "--draft",
+                "--cache",
+                str(cache),
+            ]
+            with patch("sys.argv", args), patch("sys.stdout"):
+                main()
+            (plate,) = cache.rglob("*.png")
+            with Image.open(plate) as source, Image.open(path) as output:
+                self.assertEqual(source.format, "PNG")
+                self.assertEqual(output.size, (96, 64))
+                output.load()
+                if path.suffix == ".png":
+                    self.assertEqual(output.format, "PNG")
+                    self.assertEqual(source.tobytes(), output.tobytes())
+                else:
+                    self.assertEqual(output.format, "JPEG")
+                    self.assertEqual(get_sampling(output), 0)
+                    error = np.abs(np.asarray(source, dtype=int) - np.asarray(output))
+                    self.assertLess(float(error.mean()), 5)
+        self.assertEqual((target / "first.JPEG").read_bytes(), (target / "second.jpg").read_bytes())
+
+    def test_jpeg_rejects_transparency_and_preserves_a_previous_cover_on_failure(self):
+        from fableframe.__main__ import write_still
+
+        path = self.root / "existing.jpg"
+        path.write_bytes(b"previous")
+        with self.assertRaisesRegex(ValueError, "RGB"):
+            write_still(path, self.pictures[0].convert("RGBA"))
+        with self.assertRaisesRegex(ValueError, "jpeg"):
+            write_still(path.with_suffix(".gif"), self.pictures[0])
+        with patch.object(Image.Image, "save", side_effect=OSError), self.assertRaises(OSError):
+            write_still(path, self.pictures[0])
+        self.assertEqual(path.read_bytes(), b"previous")
+        self.assertEqual(set(self.root.iterdir()), {self.src, path})
+
     def test_png_filters_and_blocks(self):
         # Include flat images, long runs, a gradient and uncompressible data
         # crossing multiple independent compression slices.

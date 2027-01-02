@@ -182,6 +182,36 @@ class DullahanTests(unittest.TestCase):
         solid = Image.new("RGB", (144, 256), "white")
         self.assertEqual(film.composite(solid, 89.958).getextrema(), ((4, 4), (9, 9), (17, 17)))
 
+    def test_portrait_landmarks_have_room_for_the_title(self):
+        from examples.dullahan import cover
+
+        camera, girl, front, king, back = cover.blocking()
+        points = [
+            rider.point(front, girl.eyes),
+            rider.point(front, girl.coin),
+            rider.point(back, king.collar),
+            rider.point(back, king.eyes),
+        ]
+        gate = (project(camera, points, cover.SIZE)[:, :2] + 0.5) / cover.SIZE
+        np.testing.assert_allclose(
+            gate, ((0.65, 0.54), (0.20, 0.51), (0.33, 0.21), (0.69, 0.21)), atol=0.034
+        )
+        self.assertEqual(Take(cover, cover.SIZE, cover.FPS).count, 1)
+        self.assertEqual(cover.exposure(0).shutter, 0)
+        clean = Image.new("RGB", (270, 480))
+        lettering = np.asarray(cover.composite(clean, 0))
+        self.assertLessEqual(lettering[:288].max(), 5)
+        for start, stop in ((323, 350), (357, 394), (420, 438)):
+            self.assertGreater((lettering[start:stop, :, 0] > 170).sum(), 120)
+
+    def test_portrait_delivery(self):
+        root = Path(__file__).resolve().parents[1] / "films"
+        path = root / "The-Dullahan-Cover.jpg"
+        self.assertLess(path.stat().st_size, 2_000_000)
+        with Image.open(path) as image:
+            self.assertEqual((image.format, image.mode, image.size), ("JPEG", "RGB", film.SIZE))
+            image.load()
+
     def test_take_tracks_art_and_excludes_sound_from_worker_request(self):
         self.assertIn(film.__name__, package.SCENES)
         for src in film.SOURCES:

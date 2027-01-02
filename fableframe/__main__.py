@@ -3,12 +3,32 @@
 
 import argparse
 import importlib
+import os
+import tempfile
 from pathlib import Path
 
 from .edit import FrameRange
 from .media import destinations
 from .parts import receive_parts, write_part
 from .production import Production, Take, atomic_png
+
+
+def write_still(path, image):
+    """Write a clean plate or finished still, keeping cached plates lossless."""
+    path = Path(path)
+    if path.suffix.lower() == ".png":
+        atomic_png(path, image)
+        return
+    if path.suffix.lower() not in (".jpg", ".jpeg"):
+        raise ValueError("Choose .png, .jpg or .jpeg for --time")
+    if image.mode != "RGB":
+        raise ValueError("JPEG needs an RGB still. Choose .png for transparency.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / "cover.jpg"
+        # Full chroma resolution keeps small coloured titles sharp on a phone.
+        image.save(staged, quality=95, subsampling=0, optimize=True)
+        os.replace(staged, path)
 
 
 def resolution(value):
@@ -33,7 +53,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("module", help="Import path of a trusted scene module")
     parser.add_argument(
-        "output", type=Path, help="Destination movie, .png for --time, or .zip for --part"
+        "output", type=Path, help="Destination movie, PNG or JPEG for --time, or ZIP for --part"
     )
     parser.add_argument("--size", type=resolution, help="Override pixel dimensions")
     parser.add_argument("--fps", type=int, help="Override frames per second")
@@ -80,8 +100,8 @@ def main():
         parser.error("Use a positive number of jobs")
     if args.time is not None and args.jobs != 1:
         parser.error("Use a single job for --time")
-    if args.time is not None and suffix != ".png":
-        parser.error("Choose .png for --time")
+    if args.time is not None and suffix not in (".png", ".jpg", ".jpeg"):
+        parser.error("Choose .png, .jpg or .jpeg for --time")
     if args.part and suffix != ".zip":
         parser.error("Choose .zip for --part")
     if args.time is None and not args.part and suffix not in (".mp4", ".mov"):
@@ -108,7 +128,7 @@ def main():
         if args.part:
             write_part(production, args.output, *args.part, jobs=args.jobs)
         elif args.time is not None:
-            atomic_png(args.output, production.frame(args.time))
+            write_still(args.output, production.frame(args.time))
         else:
             soundtrack = None if args.silent else getattr(spec, "AUDIO", None)
             if soundtrack and not Path(soundtrack).is_file():

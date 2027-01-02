@@ -14,7 +14,7 @@ are separately reserved. See the
 
 ## The Dullahan
 
-[English subtitles](examples/dullahan/The-Dullahan.en.srt) · [Shot list](examples/dullahan/shots.py) · [Stereo soundtrack](examples/dullahan/soundtrack.wav)
+[Shorts cover](films/The-Dullahan-Cover.jpg) · [English subtitles](examples/dullahan/The-Dullahan.en.srt) · [Shot list](examples/dullahan/shots.py) · [Stereo soundtrack](examples/dullahan/soundtrack.wav)
 
 The horse stops. A headless rider calls out a name. Nora Flynn has one gold
 coin and two narrow escapes. On the third night, the bridge gives way.
@@ -31,10 +31,20 @@ adds the title, 42 English captions and a 48 kHz stereo mix of synthetic
 voices, effects and an original instrumental score made with Sound.
 
 ```sh
-# Inspect a moment or render the complete film. Both commands run locally.
+# Render the portrait, inspect a moment or produce the whole film locally.
+uv run --frozen python -m fableframe examples.dullahan.cover renders/The-Dullahan-Cover.jpg --time 0
 uv run --frozen python -m fableframe examples.dullahan renders/coin.png --time 37.31
 uv run --frozen python -m fableframe examples.dullahan renders/The-Dullahan.mp4 --jobs 4 --qp 22
 ```
+
+The [cover scene](examples/dullahan/cover.py) pairs Nora's first defence
+with the rider's call. A separate still camera frames their faces around
+the empty collar. The coin, sparks and light trails have real depth.
+The film master and its timing are independent of this shot.
+
+For any scene, `--time` can write a lossless PNG or a JPEG (`.jpg` or
+`.jpeg`). JPEG uses quality 95 and full colour resolution for sharp
+lettering. The intermediate images stay lossless in both cases.
 
 Install Open Sans Bold and DejaVu Serif Condensed Bold for the original
 typography. For parallel rendering on [AWS Lambda](#prepare-frames-on-aws-lambda),
@@ -175,7 +185,7 @@ The [trot](examples/hay_bridge/ponies.py) and [wheel rotation](examples/hay_brid
 
 The 1.5-second teaser and 22-second story make 564 distinct frames at 1080 × 1920 and 24 fps. Each frame integrates 10 to 15 shutter samples, for [5,917 samples across the film](benchmarks/README.md#the-bridge-upgrade-and-the-cost-of-the-comparison). The English narration, original score, ambience and effects were generated with OpenAI Sound, then edited and mixed in stereo at 48 kHz.
 
-The vertical covers are separate illustrations made with OpenAI ImageGen using rendered frames from the respective films as references.
+The covers for Test 663, The Sliding Boot and The Bridge Upgrade are separate illustrations made with OpenAI ImageGen using rendered frames from the respective films as references. Fableframe renders the cover for The Dullahan directly from its character models.
 
 ## The Firefly
 
