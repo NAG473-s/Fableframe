@@ -23,9 +23,10 @@ the Apache license.
 | --- | --- |
 | [examples/test663/](examples/test663/LICENSE) | Production scripts, procedural models, character designs, animation, environments, story, graphics and soundtrack |
 | [examples/sliding_boot/](examples/sliding_boot/LICENSE) | The Sliding Boot character and prop models, choreography, cameras, set, graphics, dialogue, sound mix and production scripts |
+| [examples/hay_bridge/](examples/hay_bridge/LICENSE) | The Bridge Upgrade ponies, wagons, mill, river, bridge, animation, cameras, graphics, dialogue, sound mix and production scripts |
 | [films/](films/LICENSE) | Finished films and associated production media |
 
-The character models for both shorts are defined directly in Python. The directory
+The character models for all three shorts are defined directly in Python. The directory
 boundary covers those definitions as well as the media generated from them.
 Publishing the material here for viewing and inspection does not grant a general
 license to reuse or distribute it. Rights granted by applicable law or by the

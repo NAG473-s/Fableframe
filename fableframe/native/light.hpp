@@ -84,7 +84,8 @@ struct Lighting {
         if (f.material == Unlit)
             return c;
         bool skin = f.material == Skin, metal = f.material == Metal, gem = f.material == Gem;
-        bool hair = f.material == Hair, leaf = f.material == Leaf, cloth = f.material == Fabric;
+        bool straw = f.material == Straw;
+        bool hair = f.material == Hair, leaf = f.material == Leaf || straw, cloth = f.material == Fabric;
         bool stone = f.material == Stone, leather = f.material == Leather;
         bool near = z < s.focus + 1.61f;
         const auto &rotation = patterns[phaseIndex(x, y, s)];
@@ -116,6 +117,17 @@ struct Lighting {
         }
         V reflection = n * (2 * nv) - eyeDir;
         V spec;
+        if (f.material == Water) {
+            // The input tint describes radiance returning from the riverbed.
+            // Reflect the sky and nearby geometry in the actual wave normals.
+            float fresnel = .0204f + .9796f * pow5(1 - nv);
+            V reflected = gi.reflected(i, reflection, true);
+            float flash = std::min(57.f, ggx(sat(dot(n, hs)), nv, ns, .035f)) * sun;
+            float spark = .028f * std::pow(sat(dot(reflection, s.key)), 14.f) * key;
+            V through = c * (indirect * .82f + direct * .49f + V{.09f, .163f, .18f});
+            V water = mix(through, reflected, fresnel) + s.sunColor * (flash * .083f) + s.keyColor * spark;
+            return mix(water, s.haze, 1 - std::exp(-s.fog * std::max(0.f, z - s.focus * .89f)));
+        }
         if (hair) {
             V tangent = unit(f.tangent - n * dot(n, f.tangent));
             float u = f.u * 55 + .177f * std::sin(f.v * 11.7f + f.u * 16);
@@ -134,6 +146,14 @@ struct Lighting {
             spec += mix(V{.044f, .054f, .114f}, c, .28f) * (ao * rim * .45f);
             light = light * (.56f + .49f * ao);
         } else {
+            if (straw) {
+                // v follows the stems. Depress the pigment along the grooves.
+                float u = f.u * 291.f, v = f.v * 5.3f;
+                u += 1.75f * noise(.11f * u, v) + .57f * std::sin(v + u * .07f);
+                float band = noise(u, v) * .68f + noise(3.1f * u, 2.8f * v) * .32f;
+                c = c * (.48f + band * .88f);
+                c += V{.28f, .161f, .041f} * smooth(.59f, .78f, band);
+            }
             if (stone || leather) {
                 float u = f.u * 15, v = f.v * 12;
                 c = c * (.703f + .34f * noise(u, v) + .178f * noise(9 * u, 9 * v) +

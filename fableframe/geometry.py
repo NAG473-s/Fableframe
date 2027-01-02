@@ -21,6 +21,8 @@ class Material(IntEnum):
     STONE = 10
     LEAF = 11
     ENERGY = 12
+    WATER = 13
+    STRAW = 14
 
 
 @lru_cache(maxsize=512)

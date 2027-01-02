@@ -92,11 +92,65 @@ def nal_units(data):
         pos += 4 + n
 
 
+# High Profile limits in kbit/s and kbit before the High Profile scaling
+# factor (H.264 Annex A, Tables A-1 and A-2). Equal-rate levels can still
+# have different picture or reference limits. Never lower the encoder's level.
+_RATE_LIMITS = (
+    (10, 64, 175),
+    (9, 128, 350),  # Level 1b has a non-monotonic level_idc in High Profile.
+    (11, 192, 500),
+    (12, 384, 1000),
+    (13, 768, 2000),
+    (20, 2000, 2000),
+    (21, 4000, 4000),
+    (22, 4000, 4000),
+    (30, 10000, 10000),
+    (31, 14000, 14000),
+    (32, 20000, 20000),
+    (40, 20000, 25000),
+    (41, 50000, 62500),
+    (42, 50000, 62500),
+    (50, 135000, 135000),
+    (51, 240000, 240000),
+    (52, 240000, 240000),
+    (60, 240000, 240000),
+    (61, 480000, 480000),
+    (62, 800000, 800000),
+)
+
+
+def high_profile_level(minimum, sizes, fps):
+    """Check the final AVC payload against rate and coded picture buffer limits."""
+    if not sizes or fps <= 0:
+        raise ValueError("Expected AVC access units and a positive frame rate")
+    total = sum(sizes) * 8 * fps
+    eligible = False
+    for level, rate, capacity in _RATE_LIMITS:
+        eligible |= level == minimum
+        # High Profile uses 1.25 times the base VCL limits. Count the
+        # complete sample, including length prefixes, as a conservative bound.
+        rate *= 1250
+        if not eligible or total > rate * len(sizes):
+            continue
+        # In bits times fps, a frame interval consumes exactly 'rate'.
+        # A burst must fit even when the average over the film is small.
+        backlog = 0
+        for size in sizes:
+            backlog += size * 8 * fps
+            if backlog > capacity * 1250 * fps:
+                break
+            backlog = max(0, backlog - rate)
+        else:
+            return level
+    raise ValueError("AVC data exceeds supported levels. Increase the MP4 quantizer.")
+
+
 class Compact:
     """One encoder pair per movie. No B frames, so decode and display order coincide."""
 
     def __init__(self, size, fps, with_sound, qp):
         self.size = size
+        self.fps = fps
         self.lib = lib = native("compact")
         self.sps = self.pps = None
         self.buf = c.create_string_buffer(8192)
@@ -145,15 +199,21 @@ class Compact:
             raise RuntimeError("VisualOn AAC failed to return a packet")
         return self.buf.raw[:n]
 
-    def config(self):
+    def config(self, sizes=()):
         if not self.sps or not self.pps:
             raise RuntimeError("No AVC parameter sets in picture data")
+        # OpenH264 chooses a level before it knows the rate of a constant-QP
+        # encode. Parameter sets live only in avcC, so this needs no second pass.
+        sps = self.sps
+        if sizes and len(sps) >= 4 and sps[1] == 100:
+            level = high_profile_level(sps[3], sizes, self.fps)
+            sps = sps[:3] + bytes([level]) + sps[4:]
         return (
             b"\x01"
-            + self.sps[1:4]
+            + sps[1:4]
             + b"\xff\xe1"
-            + pack(">H", len(self.sps))
-            + self.sps
+            + pack(">H", len(sps))
+            + sps
             + b"\x01"
             + pack(">H", len(self.pps))
             + self.pps

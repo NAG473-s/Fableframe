@@ -5,8 +5,9 @@ Fableframe is a scriptable 3D animation studio. An author writes a scene in Pyth
 ## License
 
 The **Fableframe engine**, tools, tests and documentation are available under
-[Apache 2.0](LICENSE). The production material for [Test 663](examples/test663/LICENSE)
-and [The Sliding Boot](examples/sliding_boot/LICENSE) and the [finished films](films/LICENSE)
+[Apache 2.0](LICENSE). The production material for [Test 663](examples/test663/LICENSE),
+[The Sliding Boot](examples/sliding_boot/LICENSE), [The Bridge Upgrade](examples/hay_bridge/LICENSE)
+and the [finished films](films/LICENSE)
 are separately reserved. See the
 [licensing guide](LICENSING.md) for the scope of each notice.
 
@@ -34,7 +35,19 @@ The [motion script](examples/sliding_boot/motion.py) drives both rigs from one c
 
 The film runs for 25.5 seconds at 1080 × 1920 and 24 fps. Its English narration, original score, ambience and effects were generated with OpenAI Sound and mixed in stereo at 48 kHz. The puzzle was inspired by [Matthew Lawson’s game development test](https://x.com/MatthewLaw96717/status/2139099695301763277).
 
-Both vertical covers are separate illustrations made with OpenAI ImageGen using rendered frames from the respective films as references.
+## The Bridge Upgrade
+
+[Watch the finished short](films/The-Bridge-Upgrade.mp4) · [Shorts cover](films/The-Bridge-Upgrade-Cover.jpg) · [English subtitles](examples/hay_bridge/The-Bridge-Upgrade.en.srt)
+
+*I asked AI to make this bridge prettier. Which wagon won’t make it across?*
+
+Pip and Maple pull two loads of hay across a plain grey slab. A single click adds a stone gate. Both wagons get the same lens and the same stretch of road for the audience vote. The story is fictional, inspired by [@yourfavbuilder’s bridge prototype](https://x.com/yourfavbuilder/status/2139133573072326977).
+
+The [trot](examples/hay_bridge/ponies.py) and [wheel rotation](examples/hay_bridge/wagons.py) follow distance along the road. The upper bale can stop independently of the axle, compress against the keystone and shed loose stems. The [river](examples/hay_bridge/brook.py) uses the engine’s water shader for sky and local reflections. Individual stems and a directional straw shader give the bales their texture.
+
+The 1.5-second teaser and 22-second story make 564 distinct frames at 1080 × 1920 and 24 fps. Each frame integrates 10 to 15 shutter samples, for [5,917 samples across the film](benchmarks/README.md#the-bridge-upgrade-and-the-cost-of-the-comparison). The English narration, original score, ambience and effects were generated with OpenAI Sound, then edited and mixed in stereo at 48 kHz.
+
+The vertical covers are separate illustrations made with OpenAI ImageGen using rendered frames from the respective films as references.
 
 ## Render on Linux
 
@@ -60,6 +73,7 @@ uv run --frozen python -m fableframe examples.test663 renders/brin.png --time 4.
 uv run --frozen python -m fableframe examples.test663 renders/draft.mp4 --size 360x640 --fps 12 --draft --jobs 4
 uv run --frozen python -m fableframe examples.test663 renders/Test-663.mp4 --master renders/Test-663.mov --jobs 4 --qp 16
 uv run --frozen python -m fableframe examples.sliding_boot renders/The-Sliding-Boot.mp4 --master renders/The-Sliding-Boot.mov --jobs 4 --qp 16
+uv run --frozen python -m fableframe examples.hay_bridge renders/The-Bridge-Upgrade.mp4 --master renders/The-Bridge-Upgrade.mov --jobs 4 --qp 14
 
 # Export the lossless version alone, without any external codecs.
 uv run --frozen python -m fableframe examples.test663 renders/Test-663.mov --jobs 4
@@ -118,7 +132,7 @@ Even two x86-64 hosts can produce [small differences in individual pixels](bench
 
 The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. The same encoder writes the renderer’s RGB plate cache. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.
 
-The [compact encoder](fableframe/media/compact.cpp) converts RGB to limited-range Rec. 709 YUV 4:2:0 and calls OpenH264 for AVC High Profile and VisualOn for AAC LC. Use `--qp 18` for the default quality. Lower settings increase quality and file size. The codec libraries are separate dependencies with their own licensing terms. For headers in a custom installation, set `FABLEFRAME_CODEC_PREFIX` to its prefix and make both libraries available to the system linker.
+The [compact encoder](fableframe/media/compact.cpp) converts RGB to limited-range Rec. 709 YUV 4:2:0 and calls OpenH264 for AVC High Profile and VisualOn for AAC LC. Use `--qp 18` for the default quality. Lower settings increase quality and file size. The exporter checks the finished AVC data rate and bursts against High Profile limits and raises the declared level when necessary. The codec libraries are separate dependencies with their own licensing terms. For headers in a custom installation, set `FABLEFRAME_CODEC_PREFIX` to its prefix and make both libraries available to the system linker.
 
 Both formats use Fableframe's [movie writer](fableframe/media/isobmff.py). It interleaves audio and video, builds seek tables and accounts for AAC encoder delay. Use a 16-bit mono or stereo PCM WAV as `AUDIO`. The exporter converts it to 48 kHz stereo, adding silence or trimming to the frame count as needed. Supply a 48 kHz stereo file at the target duration for sample-exact master audio. Omit `AUDIO` or pass `--silent` for a video-only file.
 
@@ -150,7 +164,7 @@ def scene(t):
 Render it with `uv run --frozen python -m fableframe orbit renders/orbit.mp4`.
 
 - Coordinates use Z up. Characters face negative Y. Rotations use degrees. The camera lens uses millimeters on a 36 mm long sensor dimension. Focus defaults to the target distance.
-- Use `surface`, `tube`, `rings`, `ball` and `hoop` to build meshes. Use `tubes` for a batch of identically subdivided sweeps with individual paths, thicknesses and colors. Hex colors are sRGB. Numeric lighting and color arrays use linear RGB.
+- Use `surface`, `tube`, `rings`, `ball` and `hoop` to build meshes. Use `tubes` for a batch of identically subdivided sweeps with individual paths, thicknesses and colors. Hex colors are sRGB. Numeric lighting and color arrays use linear RGB. With `Material.WATER`, the tint describes the riverbed and the supplied normals steer reflections. Set indirect samples above zero for nearby geometry to appear in the surface. For `Material.STRAW`, align the V coordinate with the stalks.
 - Use `track`, `ease` and `blink` from `fableframe.animation` for time-dependent poses. Each frame should be independently reproducible.
 - Define `exposure(t)` to return a per-shot `Exposure(samples, shutter, indirect)`. List cut times in increasing order in `CUTS`. Both use output seconds. The integrator clamps shutter samples at each camera cut before applying the edit's time map.
 - Optional module hooks include `scene_time(t)` to map the edit to shot time, `composite(image, t)` to draw overlays and `AUDIO` to supply a local audio file. List shared geometry dependencies in `SOURCES` as paths relative to the scene module.

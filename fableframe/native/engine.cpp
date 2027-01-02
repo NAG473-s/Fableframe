@@ -155,7 +155,7 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
             surface.normal = unit(surface.normal);
             int m = surface.material;
             bool glossy = (m == Metal || m == Gem) && camera.depth[i] < s.focus + 1.61f;
-            camera.filter[i] = m == Skin || glossy ? m : 0;
+            camera.filter[i] = m == Skin || glossy || m == Water ? m : 0;
         }
         Bounce gi(s, key, sun, camera, vertices, indices, nt);
         Lighting light{s, key, sun, camera, gi};

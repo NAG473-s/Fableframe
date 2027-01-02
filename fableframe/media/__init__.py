@@ -116,7 +116,7 @@ def export(take, frames, path, audio=None, *, master=None, qp=18):
                 print(f"Encoded {i + 1}/{take.count}", flush=True)
         for movie, _, _ in movies:
             if not movie.master:
-                movie.avcc = codec.config()
+                movie.avcc = codec.config(movie.video.sizes)
             movie.finish()
             movie.file.close()
         for _, tmp, file in movies:

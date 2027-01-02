@@ -193,6 +193,43 @@ stereo PCM sample pairs from the master. The MP4 averaged 43.15 dB luma
 PSNR against the master. The decoded AAC mix aligned to the source with
 zero samples of delay.
 
+### The Bridge Upgrade and the cost of the comparison
+
+The [bridge scene](../examples/hay_bridge/scene.py) produced 564 unique frames
+at 1080 × 1920 and 24 fps. Each exposure uses 12 indirect samples.
+During the vote (frames 276 through 338), one exposure sample draws two
+half-height views. Counting camera views separately helps explain why the
+comparison takes more work than a single tracking shot.
+
+| Section | Frames | Shutter samples per frame | Camera views per sample | Total views |
+| --- | ---: | ---: | ---: | ---: |
+| Teaser | 36 | 12 | 1 | 432 |
+| Side-by-side vote | 63 | 10 | 2 | 1,260 |
+| Close-up of the collision | 41 | 15 | 1 | 615 |
+| Other shots | 424 | 10 | 1 | 4,240 |
+| Full short | 564 | | | 6,547 |
+
+The 5,917 exposure samples ran on two hosts. The four-worker host started
+first and had 17 finished plates when the 32-worker host launched. The remote
+host worked backwards through the shot list. The receiving host checked
+each transfer against its SHA-256 digest and checked the PNG chunks. It
+accepted 510 plates, totaling 1.284 GB. Local workers finished 58 plates,
+including four that were still in flight when the remote copies arrived.
+The local versions of those four reached the final cut. The interval from
+the launch request to the termination request was 662.6 seconds.
+
+With the plates cached, four local workers composited the film and the
+exporter wrote both versions in 126.89 seconds. A separate decode verified
+all 564 RGB frame hashes and 1,128,000 stereo PCM sample pairs in the
+1,354,384,292-byte MOV. The 95,206,720-byte MP4 used quantizer 14, with a
+global luma PSNR of 43.55 dB and a minimum of 43.00 dB. The decoded AAC
+had zero samples of delay against the original mix.
+
+The output AVC stream averaged 32.20 Mbit/s. This exceeds the 25 Mbit/s
+High Profile level 4.0 allowance. A second MP4 export verified that setting
+level 4.1 in the configuration record and sequence parameter set changed
+only those two bytes, preserving every encoded video and audio packet.
+
 ### What changed
 
 - Each worker evaluates one frame at a time. Shared vertices are projected once per view.

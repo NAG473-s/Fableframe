@@ -22,6 +22,36 @@ def expose(mesh, light=LIGHT, **kwargs):
 
 
 class LightingTests(unittest.TestCase):
+    def test_river_reflects_local_color_when_rays_are_enabled(self):
+        floor = surface(
+            [[(-3, -4, -0.17), (3, -4, -0.17)], [(-3, 4, -0.17), (3, 4, -0.17)]],
+            "00151b",
+            Material.WATER,
+        )
+        camera = Camera((0, -2.36, 0.74), (0, 0.3, 0), 34, fstop=38)
+
+        def reflection(tint, samples):
+            scene = merge([floor, ball((0, 0.384, 0.427), 0.423, tint, Material.MATTE, 28)])
+            image = render(scene, camera, LIGHT, (87, 99), quality=False, indirect=samples, linear=True)
+            self.assertTrue(np.isfinite(image).all())
+            # The patch is well below the object and beyond its contact shadow.
+            return image[69:81, 41:46].mean(axis=(0, 1))
+
+        np.testing.assert_array_equal(reflection("f0090b", 0), reflection("082bfb", 0))
+        red = reflection("f0090b", 10)
+        blue = reflection("082bfb", 10)
+        self.assertGreater(red[0], blue[0] + 0.01)
+        self.assertGreater(blue[2], red[2] + 0.01)
+
+    def test_straw_fibers_follow_the_uv_chart(self):
+        a = panel(0, "e6ad58", Material.STRAW)
+        b = panel(0, "e6ad58", Material.STRAW)
+        b.vertices[:, 9:11] = b.vertices[:, [10, 9]]
+        first, second = expose(a), expose(b)
+        self.assertTrue(np.isfinite(first).all())
+        self.assertGreater(np.abs(first - second).mean(), 0.01)
+        np.testing.assert_array_equal(first, expose(a))
+
     def test_linear_round_trip(self):
         mesh = ball((0, 0, 0), 0.65, "cc4466", Material.SKIN)
         image = render(mesh, CAMERA, LIGHT, (79, 79), quality=False)

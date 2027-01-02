@@ -496,7 +496,9 @@ class Bounce {
         auto &v = g.view;
         glossy.resize(g.depth.size());
         vector<V> tmp(glossy.size());
-        auto eligible = [&](int i) { return g.filter[i] == Metal || g.filter[i] == Gem; };
+        auto eligible = [&](int i) {
+            return g.filter[i] == Metal || g.filter[i] == Gem || g.filter[i] == Water;
+        };
 #pragma omp parallel for collapse(2) schedule(dynamic, 4)
         for (int top = 0; top < v.h; top += 24)
             for (int left = 0; left < v.w; left += 24)
@@ -510,14 +512,16 @@ class Bounce {
                         V mirror = n * (2 * dot(n, eye)) - eye;
                         V a = unit(cross(mirror, std::abs(mirror.z) < .98f ? V{0, 0, 1} : V{0, 1, 0})),
                           b = cross(mirror, a);
-                        float rough = g.surface[i].material == Metal ? .196f : .071f;
+                        bool water = g.filter[i] == Water;
+                        float rough = water ? .014f : g.surface[i].material == Metal ? .196f : .071f;
                         float radius = rough * std::sqrt(phase(y, x, 4 * s.jitterX, 6 * s.jitterY));
                         V offset = rotationAt(x, y, s);
                         V dir = unit(mirror + (a * offset.x + b * offset.y) * radius);
                         V incoming = environment(dir, s);
-                        Contact h{-1, 2.4f};
+                        Contact h{-1, water ? 14.f : 2.4f};
                         if (dot(dir, n) > 0 && scene.trace(p, dir, h)) {
-                            float amount = .49f * (1.f - smooth(.64f, 2.4f, h.distance));
+                            float amount = water ? .96f * (1.f - smooth(8.f, 14.f, h.distance))
+                                                 : .49f * (1.f - smooth(.64f, 2.4f, h.distance));
                             incoming = mix(incoming, litHit(p, dir, h), amount);
                         }
                         glossy[i] = incoming;

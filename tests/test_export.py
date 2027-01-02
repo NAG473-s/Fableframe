@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from fableframe.media import export, soundtrack
-from fableframe.media.encoders import nal_units, pack_rgb
+from fableframe.media.encoders import Compact, high_profile_level, nal_units, pack_rgb
 from fableframe.media.isobmff import Track
 from fableframe.production import Take
 
@@ -154,6 +154,31 @@ class Master(unittest.TestCase):
         with self.assertRaises(ValueError):
             export(self.take, [Image.new("RGBA", self.take.size)], dst)
         self.assertEqual(dst.read_bytes(), b"old")
+
+    def test_level_follows_bitrate_and_preserves_picture_constraints(self):
+        self.assertEqual(high_profile_level(9, [100] * 24, 24), 9)
+        self.assertEqual(high_profile_level(10, [600] * 24, 24), 9)
+        # 32 Mbit/s at 25 fps exceeds the High Profile level 4.0 rate.
+        self.assertEqual(high_profile_level(40, [160000] * 25, 25), 41)
+        self.assertEqual(high_profile_level(40, [125000] * 25, 25), 40)
+        self.assertEqual(high_profile_level(42, [1024] * 120, 60), 42)
+        # Three big frames cannot share the smaller coded picture buffer.
+        self.assertEqual(high_profile_level(40, [1500000] * 3 + [100] * 100, 24), 41)
+        self.assertEqual(high_profile_level(40, ([1500000] + [100] * 33) * 3, 24), 40)
+        with self.assertRaises(ValueError):
+            high_profile_level(40, [10000000], 30)
+
+    def test_configuration_updates_both_level_fields(self):
+        encoder = Compact.__new__(Compact)
+        encoder.fps = 25
+        encoder.sps = bytes.fromhex("67 64 0c 28 ac 2b")
+        encoder.pps = bytes.fromhex("68 ce 0f c8")
+        original = encoder.config()
+        config = encoder.config([160000] * 25)
+        self.assertEqual(config[3], 41)
+        self.assertEqual(config[8:12], bytes.fromhex("67 64 0c 29"))
+        self.assertEqual([i for i, (a, b) in enumerate(zip(original, config)) if a != b], [3, 11])
+        self.assertEqual(encoder.config([50000] * 25), original)
 
     def test_compact_and_master_share_a_pass(self):
         mp4, mov = self.root / "compact.mp4", self.root / "master.mov"
