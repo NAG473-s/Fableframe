@@ -50,6 +50,8 @@ Install Open Sans Bold and DejaVu Serif Condensed Bold for the original
 typography. For parallel rendering on [AWS Lambda](#prepare-frames-on-aws-lambda),
 use the same scene, frame settings and cache root locally and remotely.
 Only the local process handles the soundtrack, subtitles and movie export.
+See [the six-shot Lambda trial](benchmarks/README.md#preparing-six-shots-of-the-dullahan-on-lambda)
+for measured compute time, transfer sizes and pixel comparisons.
 
 ## Test 663
 

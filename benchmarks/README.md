@@ -160,6 +160,55 @@ four levels. Per-frame RGB PSNR ranged from 70.26 to 87.28 dB. Inspect matching
 frames before mixing results. A matching source revision alone does not
 guarantee identical pixels on different machines.
 
+### Preparing six shots of The Dullahan on Lambda
+
+A production trial using the scene and worker at `99bb5da` returned 201
+different 1080 × 1920 frames. The first run sent four frames. The second
+reused the same cache and sent 197 more. Each returned picture integrates
+14 moving poses with 12 indirect rays per probe. These are some of the
+longest exposures in the film. The other 1,959 frames use the local queue.
+
+| Measurement | Result |
+| --- | ---: |
+| Successful synchronous responses | 201 of 201 |
+| Shutter samples | 2,814 |
+| PNG bytes validated locally | 395,606,428 |
+| JSON response bytes including base64 | 527,528,563 |
+| Minimum, median and maximum billed time per frame | 100.960, 112.625 and 131.486 s |
+| Sum of billed durations | 22,804.518 s |
+| Compute at 2,048 MB | 45,609.036 GB-s |
+
+The x86-64 worker ran Python 3.12 with AVX2 and one render thread in
+Stockholm. Up to seven calls ran concurrently. Billed seconds add up across
+overlapping invocations. They cannot be read as elapsed time. The figures
+exclude local captioning, sound and video encoding.
+
+The original launcher logged a conservative debit for each frame. To check
+the totals, we reconstructed each JSON payload length from the request,
+the cached PNG length, the fixed SHA-256 field and the runtime's JSON spacing.
+Subtracting the request and transfer terms from each debit recovered a whole
+number of billed milliseconds on all 201 calls. The sum agreed with the
+journal. Current versions report batch totals directly. A shared monthly
+allowance depends on other usage and the figures above do not establish
+a final bill.
+
+The table compares one complete exposure in each run of consecutive cloud
+frames with a separate local render. It uses RGB samples before titles and
+compression. A pixel counts once even if two or three channels differ.
+
+| Frame | Subject | Changed pixels | Largest 8-bit channel difference | RGB PSNR |
+| ---: | --- | ---: | ---: | ---: |
+| 22 | The ward | 241 | 11 | 89.26 dB |
+| 161 | Gallop | 84 | 2 | 96.20 dB |
+| 284 | Stop on the bridge | 35 | 4 | 97.74 dB |
+| 474 | The coin in hand | 278 | 10 | 88.91 dB |
+| 551 | The first flash | 208 | 2 | 92.63 dB |
+| 625 | Relief | 405 | 3 | 88.85 dB |
+
+Of 12,441,600 pixels across the six comparisons, 1,251 changed. Only four
+pixels differed by more than four levels in any channel. The original cloud
+frames stayed in the production cache. The comparison renders used a separate cache.
+
 ### The Sliding Boot and the cost of a freeze frame
 
 The [second short](../examples/sliding_boot/scene.py) runs for 612 frames at
