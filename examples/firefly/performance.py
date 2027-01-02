@@ -60,6 +60,31 @@ PUPIL = SpringTrack(
 )
 
 
+def respiration(t):
+    # Positive as the ribs fill. Catch a breath on seeing the light and
+    # keep the chest quiet for the landing. A little double exhale follows
+    # the tickle of six feet. Catch the next breath on the upward flutter.
+    return curve(
+        t,
+        (0, 0.41),
+        (0.79, -0.75),
+        (1.097, -0.87),
+        (1.62, 0.89),
+        (1.86, 0.92),
+        (2.76, -0.72),
+        (3.85, 0.64),
+        (4.28, 0.69),
+        (4.56, 0.66),
+        (4.87, 0.02),
+        (5.047, 0.23),
+        (5.34, -0.634),
+        (5.97, -0.752),
+        (6.34, 0.94),
+        (6.61, 0.89),
+        (7.5, -0.78),
+    )
+
+
 BREATH = VisemeTrack(
     (0, "rest"),
     (1.01, "rest"),
@@ -69,11 +94,14 @@ BREATH = VisemeTrack(
     (3.3, "rest"),
     (4.11, Mouth(0.16, 0.3)),
     (4.38, "rest"),
-    (4.71, Mouth(0.22, 0.09, 0.18)),
-    (5.16, Mouth(0.39, 0, 0.49)),
-    (5.73, Mouth(0.19, 0, 0.4)),
-    (6.14, Mouth(0.045, 0.6)),
-    (6.6, Mouth(0.41, 0.34)),
+    (4.86, Mouth(0.327, 0.06, 0.28)),
+    (5.017, Mouth(0.219, 0.01, 0.386)),
+    (5.21, Mouth(0.452, 0, 0.504)),
+    (5.73, Mouth(0.146, 0, 0.4)),
+    (5.973, Mouth(0.073, 0.26)),
+    (6.197, Mouth(0.39, 0.642)),
+    (6.44, Mouth(0.36, 0.37)),
+    (6.657, Mouth(0.44, 0.09, 0.21)),
     (7.06, Mouth(0.18, 0.05, 0.22)),
     (7.5, Mouth(0.23, 0, 0.27)),
 )
@@ -178,7 +206,10 @@ def performance(t):
     # The feet are in double support when the traveller stops.
     distance = curve(t, (-0.29, -0.263), (0, 0), (1.2, 1.103), (1.77, 1.54), (2.28, REST))
     raise_arm = ease(t, 1.58, 3.54)
-    breathe = sin(t * 3.2 - 0.44)
+    inhale = respiration(t)
+    # Shoulder rise trails the ribs. Tiny delays let the neck and hand
+    # cushion the impulse without adding a separate repeating idle loop.
+    shoulders = respiration(t - 0.081)
     bend = 0.058 * ease(t, 1.88, 3.97) * (1 - ease(t, 5.57, 6.53))
     settle = ease(t, 1.7, 2.4)
     # Bring both soles down before leaning over the forward right foot.
@@ -198,12 +229,12 @@ def performance(t):
         (7.5, (0.007, -0.024)),
     )
     startle = curve(t, (5.84, 0), (6.12, 1), (6.536, -0.11), (6.91, 0))
-    chest = 1.25 * breathe + 6.5 * ease(t, 2.19, 4.0) - 9 * ease(t, 5.83, 6.41)
+    chest = -1.53 * inhale + 6.5 * ease(t, 2.19, 4.0) - 9 * ease(t, 5.83, 6.41)
     pose = WALK.at(
         distance,
         origin=(0, REST, 0),
         swing=0.89 - 0.62 * settle,
-        crouch=bend + settle * (0.014 + 0.004 * breathe),
+        crouch=bend + settle * (0.014 - 0.0037 * inhale),
         plant=plant,
         balance=(sway, lean),
     )
@@ -232,7 +263,7 @@ def performance(t):
         (3.844, 26.4),
         (4.326, 16),
         (5.07, 12),
-        (5.72, 13),
+        (5.72, 13.72),
         (6.37, 18),
         (6.87, 2),
         (7.5, -24),
@@ -250,7 +281,7 @@ def performance(t):
         (4.31, 8),
         (4.64, 9),
         (5.14, 3),
-        (5.76, 10),
+        (5.76, 9.24),
         (5.97, 8.74),
         (6.14, 1.15),
         (6.745, -22),
@@ -263,7 +294,7 @@ def performance(t):
     # Let the lower neck lead the skull into a turn. A small delayed nod
     # follows the catch, then the shoulders release as the beetle leaves.
     nod = 1.8 * ease(t, 4.27, 4.45) - 1.8 * ease(t, 4.45, 4.77)
-    pitch += 0.57 * breathe - 0.77 * chest + nod
+    pitch += -0.68 * respiration(t - 0.129) - 0.77 * chest + nod
     yaw += -7 * raise_arm + 4.4 * cos(phase) - 0.69 * twist
     tilt -= 0.56 * roll
     pose.turn_many(
@@ -273,13 +304,13 @@ def performance(t):
             "C3": (0.117 * pitch, 0.135 * tilt, 0.157 * yaw),
             "head": (0.521 * pitch, 0.613 * tilt, 0.446 * yaw),
             "clavicle.L": (
-                -1.6 * breathe,
-                -4.7 * raise_arm - 2.4 * startle,
+                1.6 * shoulders,
+                -4.7 * raise_arm - 2.4 * startle - 1.57 * shoulders,
                 -4.2 * raise_arm + twist * 0.47,
             ),
             "clavicle.R": (
-                0.6 * breathe,
-                -1.32 * settle + 3.1 * startle,
+                -0.6 * shoulders,
+                -1.32 * settle + 3.1 * startle + 1.41 * shoulders,
                 1.67 * settle - 0.498 * twist,
             ),
         }
@@ -292,7 +323,7 @@ def performance(t):
         "shoulder.R",
         (
             4 + 20 * (0.89 - 0.62 * settle) * cos(phase),
-            17.84 + 2.18 * cos(phase) ** 2 - 0.54 * sin(phase),
+            18.37 + 2.18 * cos(phase) ** 2 - 0.54 * sin(phase),
             0,
         ),
     )
@@ -305,13 +336,14 @@ def performance(t):
             (2.91, (0.243, -0.41, 1.16)),
             (3.94, (0.234, -0.395, 1.218)),
             (4.44, (0.218, -0.381, 1.201)),
-            (5.24, (0.163, -0.373, 1.267)),
-            (5.83, (0.176, -0.36, 1.241)),
-            (6.28, (0.232, -0.37, 1.39)),
+            (5.24, (0.175, -0.373, 1.266)),
+            (5.807, (0.190, -0.36, 1.237)),
+            (6.12, (0.245, -0.37, 1.323)),
+            (6.29, (0.267, -0.37, 1.39)),
             (7.04, (0.275, -0.316, 1.286)),
             (7.5, (0.236, -0.253, 1.184)),
         )
-        goal = np.add(goal, (0.006 * sin(4 * t), REST - distance, 0.006 * breathe))
+        goal = np.add(goal, (0.006 * sin(4 * t), REST - distance, 0.0046 * respiration(t - 0.157)))
         pose.reach(
             "shoulder.L",
             "elbow.L",
@@ -349,7 +381,7 @@ def performance(t):
         escape = curve(
             t,
             (LAUNCH, (0, 0, 0)),
-            (6.28, (0.118, -0.09, 0.17)),
+            (6.28, (0.082, -0.09, 0.17)),
             (6.65, (-0.067, -0.17, 0.423)),
             (7.02, (-0.32, -0.17, 0.566)),
             (7.5, (-0.441, -0.032, 1.033)),
@@ -366,7 +398,9 @@ def performance(t):
         (4.59, 0.23),
         (5.16, 0.83),
         (5.76, 0.69),
-        (6.11, 0.22),
+        (5.96, 0.46),
+        (6.183, 0.116),
+        (6.46, 0.34),
         (6.91, 0.73),
         (7.49, 0.84),
     )
@@ -378,14 +412,31 @@ def performance(t):
         (3.42, 0.09),
         (4.43, 0.48),
         (5.34, 0.1),
-        (6.58, 0.72),
+        (5.89, 0.209),
+        (6.201, 0.869),
+        (6.58, 0.596),
         (7.5, 0.4),
+    )
+    # Lift the nearer brow a few frames ahead of its partner.
+    asymmetry = curve(
+        t,
+        (0, 0.106),
+        (1.18, -0.36),
+        (1.56, -0.083),
+        (2.68, 0.29),
+        (3.86, 0.09),
+        (4.831, -0.302),
+        (5.49, -0.16),
+        (5.95, 0.119),
+        (6.05, -0.42),
+        (6.24, 0.169),
+        (7.49, -0.123),
     )
     closures = (0.752, 2.168, 3.54, 4.479, 5.923)
     face = Expression(
         smile,
         brows,
-        0.26 * cos(2 * t - 0.265),
+        asymmetry,
         blink(t, *closures, duration=0.189, closing=0.364, hold=0.026),
         blink(t - 0.009, *closures, duration=0.196, closing=0.372, hold=0.023),
         BREATH.at(t),

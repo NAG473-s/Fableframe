@@ -416,7 +416,11 @@ def pattern(side):
     diagonal = z + 0.011 * np.sin(2 * a + 0.72) + side * 0.004 * np.sin(a)
     wrinkle = np.sin(diagonal * 143 + 0.7) * np.exp(-((z / 0.09) ** 2))
     radial = xyz(np.sin(a), -np.cos(a), 0)
-    return grid, radial, wrinkle, w[..., None]
+    # Restrict the shoulder solver to rows above the mid-biceps. When
+    # she lifts her palm to her face, part of the bent forearm comes
+    # back into the shoulder's local bend region.
+    yoke_start = np.searchsorted(z[:, 0], 0.114)
+    return grid, radial, wrinkle, w[..., None], yoke_start
 
 
 def arm(pose, side, sign):
@@ -425,7 +429,7 @@ def arm(pose, side, sign):
     elbow = pose.matrix("elbow." + sign)
     upper = shoulder[:3, :3]
     d = -upper.T @ elbow[:3, 2]
-    grid, radial, wrinkle, weight = pattern(side)
+    grid, radial, wrinkle, weight, yoke_start = pattern(side)
     compression = np.clip(radial @ d / max(0.001, np.hypot(*d[:2])), 0, 1)
     flex = np.sqrt(np.clip((1 + d[2]) / 2, 0, 1))
     depth = 0.0009 + flex * (0.0008 + 0.0027 * compression)
@@ -435,9 +439,10 @@ def arm(pose, side, sign):
     # the twist over the shoulder seam and curve the sleeve over the joint.
     d = -lift.T @ upper[:, 2]
     twist = align((0, 0, -1), d).T @ lift.T @ upper
-    cloth = drape + RIG.offset[RIG.index["elbow." + sign]]
-    cloth += (1 - weight) * (cloth @ twist.T - cloth)
-    p = bend(cloth, d, span=0.022, clearance=0.008) @ lift.T + shoulder[:3, 3]
+    p = drape @ upper.T + elbow[:3, 3]
+    cloth = drape[yoke_start:] + RIG.offset[RIG.index["elbow." + sign]]
+    cloth += (1 - weight[yoke_start:]) * (cloth @ twist.T - cloth)
+    p[yoke_start:] = bend(cloth, d, span=0.022, clearance=0.008) @ lift.T + shoulder[:3, 3]
     return surface(p, COAT, M.FABRIC, closed=True)
 
 

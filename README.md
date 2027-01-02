@@ -61,6 +61,9 @@ shot 4 for the shift in focus from the insect to her eyes.
   thoracic and cervical joints share the turn. Her right fingertips rest on
   a satchel that swings from the belt with the thigh. The gaze leads the
   head, slips down to the waiting palm and returns to the insect.
+  Mira holds her breath as it lands. Her shoulders, head and palm respond
+  to her breathing at slightly different times. The wrist arcs out beside
+  her cheek on takeoff, leaving the eyes and smile clear of the fingertips.
 - [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
   Curved corneas sit under articulated lids. The outer lid and lip rings
   share their positions and normals with the moving face. A dental arch,

@@ -10,8 +10,17 @@ import numpy as np
 from examples import firefly as study
 from examples.firefly.costume import CLASP, SATCHEL, arm, boot, coat, hand, palm, ribbon, satchel_frame
 from examples.firefly.firelight import legs, tripod
-from examples.firefly.performance import LANDING, LAUNCH, PUPIL, REST, RIG, WALK, performance
-from examples.firefly.portrait import eye, mouth, pendant_frame, shapes
+from examples.firefly.performance import (
+    LANDING,
+    LAUNCH,
+    PUPIL,
+    REST,
+    RIG,
+    WALK,
+    performance,
+    respiration,
+)
+from examples.firefly.portrait import RADIUS, eye, mouth, pendant_frame, shapes
 from fableframe import FrameRange, Material, SurfacePin, project, render
 from fableframe.geometry import transform
 from fableframe.production import Take
@@ -109,6 +118,36 @@ class FireflyTests(unittest.TestCase):
                 skin = shapes().deform(smile=0.64)
                 check(eye(skin, side, np.array([-0.31, 0.27]), blink, 0.29, 0.64), 273, 43, 22)
 
+    def test_palm_leaves_room_for_the_smile_and_surprise(self):
+        # Check the on-screen distance from the actual fingers to each
+        # eye, cheek, lip corner and the nose throughout the close-up.
+        landmarks = [
+            (0, -1.142, -0.31),
+            (0, -0.99, -0.52),
+        ]
+        for sign in (-1, 1):
+            landmarks.extend([(sign * 0.26, -0.984, -0.52), (sign * 0.49, -0.806, -0.31)])
+        for frame in range(114, 150):
+            t = frame / study.FPS
+            a = performance(t)
+            camera = study.camera_at(t, a)
+            points = [a.pose.point("eye." + sign) for sign in "LR"]
+            points.extend(a.pose.point("head", np.multiply(mark, RADIUS)) for mark in landmarks)
+            fingers = hand(a.pose, "L").vertices[:, :3]
+            pixels = project(camera, fingers, study.SIZE)[:, :2]
+            for pt in project(camera, points, study.SIZE)[:, :2]:
+                self.assertGreater(np.linalg.norm(pixels - pt, axis=1).min(), 20, (frame, pt))
+
+    def test_landing_and_takeoff_have_different_reactions(self):
+        self.assertLess(abs(respiration(4.52) - respiration(4.28)), 0.04)
+        self.assertGreater(respiration(4.52) - respiration(5.34), 1.2)
+        landed = performance(5.21).face
+        surprise = performance(6.197).face
+        self.assertGreater(landed.smile - surprise.smile, 0.5)
+        self.assertGreater(surprise.brows - landed.brows, 0.5)
+        self.assertGreater(surprise.mouth.opening, 0.32)
+        self.assertGreater(performance(7.46).face.smile, 0.7)
+
     def test_farewell_keeps_the_expression_visible(self):
         for t in np.linspace(6.25, 7.499, 20):
             a = performance(t)
@@ -178,7 +217,24 @@ class FireflyTests(unittest.TestCase):
                 np.testing.assert_allclose(pose.matrix(ankle)[:3, :3], np.eye(3), atol=1e-6)
 
     def test_hand_clears_the_satchel_then_rests_on_the_flap(self):
-        for t in (0.29, 0.32, 0.62, 1.18, 1.56, 1.98, 2.43, 2.95, 3.58, 4.49, 5.42, 5.91, 6.14, 7.46):
+        for t in (
+            0.29,
+            0.32,
+            0.62,
+            1.18,
+            1.217,
+            1.225,
+            1.56,
+            1.98,
+            2.43,
+            2.95,
+            3.58,
+            4.49,
+            5.42,
+            5.91,
+            6.14,
+            7.46,
+        ):
             pose = performance(t).pose
             surface = hand(pose, "R").vertices[:, :3]
             frame = satchel_frame(pose)
