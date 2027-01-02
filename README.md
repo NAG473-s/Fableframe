@@ -145,7 +145,10 @@ shot 4 for the shift in focus from the insect to her eyes.
   to her breathing at slightly different times. The wrist arcs out beside
   her cheek on takeoff, leaving the eyes and smile clear of the fingertips.
 - [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
-  Curved corneas sit under articulated lids. The outer lid and lip rings
+  Curved corneas share one edge with the fleshy inner corners of the eyes.
+  Both fold away under a blink. Short lower lashes and a longer upper fan
+  follow the moving margins. Each eyebrow uses 61 surface pins to follow
+  the forehead and the top of the eye socket. The outer lid and lip rings
   share their positions and normals with the moving face. A dental arch,
   tongue and recessed mouth become visible as the jaw opens. A continuous
   neck surface joins the jaw to the collar as the last camera rises with

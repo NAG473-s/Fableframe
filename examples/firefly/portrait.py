@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from fableframe import BlendShapes, Mesh, SpringTrack, merge
+from fableframe import BlendShapes, Mesh, SpringTrack, SurfacePin, merge
 from fableframe.geometry import Material as M
 from fableframe.geometry import (
     ball,
@@ -208,6 +208,62 @@ def facial_motion(skin, expression, character=0):
     return skin
 
 
+def tear_corner(xx, zz, side):
+    """Round the inner edge of the sclera inside the opening of the lids.
+
+    The first and last rows stay attached to the lash lines. The teardrop
+    shares an entire curved meridian with the sclera and folds down to a
+    point at the medial canthus. No part is visible through a closed eye.
+    """
+    t = np.linspace(0, 1, len(xx))[:, None]
+    distance = (side * xx - (EYES - 0.171)) / 0.342
+    # Push out the lower third slightly. Interpolate both margins on the
+    # same grid so the new columns also close cleanly during a blink.
+    arch = np.sin(np.pi * t) * (1.33 - t)
+    weight = distance * np.exp(-((distance / 0.086) ** 2))
+    weight *= smooth((zz[-1] - zz[0]) / 0.022)
+    x = xx + side * 0.131 * weight * arch
+    x[[0, -1]] = xx[[0, -1]]
+    hi = np.interp(x, xx[0, ::-1], zz[-1, ::-1])
+    lo = np.interp(x, xx[0, ::-1], zz[0, ::-1])
+    z = lo + t * (hi - lo)
+    z[[0, -1]] = zz[[0, -1]]
+    cut = 12
+    inner, lens = (
+        (slice(-cut - 1, None), slice(None, -cut))
+        if side > 0
+        else (slice(None, cut + 1), slice(cut, None))
+    )
+    return x, z, inner, lens
+
+
+def caruncle(x, y, z, side):
+    """A low fleshy crescent under the inner corner of the eyelids."""
+    t = np.linspace(0, 1, len(x))[:, None]
+    distance = side * (x - x[:, -1 if side > 0 else 0, None])
+    w = distance / np.max(distance, axis=1, keepdims=True)
+    thickness = z[-1] - z[0]
+    dome = np.sin(np.pi * w) * np.sin(np.pi * t)
+    depth = dome * smooth(thickness / 0.024)
+    depth[:, [0, -1]] = 0
+    p = xyz(x, y - 0.0048 * depth, z)
+    dz, dx = np.gradient(p, axis=(0, 1))
+    normals = normalize(np.cross(normalize(dz), normalize(dx)))
+    tip, next_to = (-1, -2) if side > 0 else (0, 1)
+    normals[:, tip] = normals[:, next_to]
+    c = mix(rgb("943839"), rgb("ee9881"), (0.16 + 0.57 * w + 0.24 * depth) * (1 - 0.42 * t**4))
+    return eye_patch(p, c, M.SKIN, None, normals, side < 0, side > 0)
+
+
+def eye_patch(points, pigment, material, uv, normals, left, right):
+    """Drop the collapsed triangle at each pointed end of a horizontal grid."""
+    mesh = surface(points, pigment, material, uv=uv, normals=normals)
+    count = 2 * (points.shape[1] - 1)
+    columns = np.arange(len(mesh.faces)) % count
+    mesh.faces = mesh.faces[(columns >= int(left)) & (columns < count - int(right))]
+    return mesh
+
+
 def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squint=0, bias=0):
     """Wrap the two lid rolls around a convex cornea. Meet at the same margin."""
     x0, x1 = (176, 258) if side > 0 else (62, 144)
@@ -252,7 +308,10 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squ
         t = np.linspace(0, 1, 37)[:, None]
         zz = edge[: mid + 1] * t + edge[mid:][::-1] * (1 - t)
         xx = np.broadcast_to(x[: mid + 1], zz.shape)
+        xx, zz, inner, lens = tear_corner(xx, zz, side)
         yy, uv = cornea(xx, zz)
+        corner = caruncle(xx[:, inner], yy[:, inner], zz[:, inner], side)
+        xx, yy, zz, uv = (a[:, lens] for a in (xx, yy, zz, uv))
         # Optical normals follow the eye's rotated axis. Fit a small
         # convex lens over the pigmented iris and keep it clear of the lids.
         axis = np.array([gaze[0], -np.sqrt(max(0, 1 - gaze @ gaze)), gaze[1]])
@@ -262,12 +321,8 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squ
         normals = normalize(xyz(slope[..., 0], -1, slope[..., 1]) @ axes.T)
         # Tighten the pupil with a soft transition inside the limbal ring.
         uv = uv * (1 + constriction * (1 - smooth((radial - 0.49) / 0.46)))[..., None]
-        corneal_cap = surface(xyz(xx, yy, zz), "388a7b", M.CORNEA, uv=uv, normals=normals)
-        # Each column at a canthus collapses to a point. Only one
-        # triangle of each boundary quad carries visible area.
-        columns = np.arange(len(corneal_cap.faces)) % (2 * mid)
-        corneal_cap.faces = corneal_cap.faces[(columns != 0) & (columns != 2 * mid - 1)]
-        result.append(corneal_cap)
+        result.append(eye_patch(xyz(xx, yy, zz), "388a7b", M.CORNEA, uv, normals, side > 0, side < 0))
+        result.append(corner)
 
     # The tear duct is inset and warm. Bring a small bead of moisture
     # along the lower lid. A crease sinks above the upper tarsal plate.
@@ -313,64 +368,90 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squ
 
     # Lash roots follow the exact lid edge. The fan swings down with
     # the closing lid. A fine brown margin continues around the corners.
-    weight = 0.002 + arc * np.where(upper, 0.008 + 0.003 * u, 0.0009)
-    points = xyz(x, inner_y - 0.002, edge)
+    weight = 0.00121 + arc * np.where(upper, 0.00654 + 0.0034 * u, 0.00055)
+    points = xyz(x, inner_y - 0.00129, edge)
     # Sweep each half independently. A closed eyelid doubles back on
     # itself and would otherwise give the lash line a zero tangent.
     mid = (len(u) - 1) // 2
     result.append(tube(points[: mid + 1], weight[: mid + 1], "401d23", n=8))
-    result.append(tube(points[mid:], weight[mid:], "8e4737", n=7))
-    indices = np.flatnonzero(upper & (u > 0.22) & (u < 0.983))[::3]
-    for j in indices:
-        p = points[j]
-        curl = 0.008 + 0.022 * u[j] - 0.037 * blink
-        length = 0.037 + 0.01 * np.cos(3.76 * j)
-        result.append(
-            tube(
-                [
-                    p,
-                    np.add(p, (side * 0.012, -length * 0.54, curl * 0.13)),
-                    np.add(p, (side * (0.019 + 0.022 * u[j]), -length, curl)),
-                ],
-                [0.006, 0.0038, 0.0003],
-                "321c23",
-                n=5,
-                steps=6,
-            )
-        )
-    result.append(
-        ball(
-            (side * (EYES - 0.16), inner_y[np.argmin(u)] - 0.004, line[np.argmin(u)]),
-            (0.016, 0.006, 0.008),
-            "cd6e57",
-            M.SKIN,
-            n=13,
-        )
-    )
+    result.append(tube(points[mid:], weight[mid:], "aa5a4a", n=7))
+    result.append(lashes(points, u, side, blink))
+    result.append(eyebrow(skin, lids, socket, side, raised, furrow, bias))
+    return merge(result)
 
-    b = np.linspace(-1, 1, 42)
+
+def lashes(points, u, side, blink):
+    """Sweep fine, uneven fans directly out of both moving lid rims."""
+    mid = len(u) // 2
+    paths, radii, colors = [], [], []
+    for up in (True, False):
+        count = 43 if up else 22
+        i = np.arange(count)
+        phase = i * 2.337 + 0.79 * side
+        # The nasal third has no thick liner. Keep hairs sparse and short
+        # there, then group longer strands toward the temple.
+        t = (i + 0.43 + 0.239 * np.sin(phase)) / count
+        location = -0.793 + 1.75 * (1 - (1 - t) ** 1.225)
+        line = slice(0, mid + 1) if up else slice(mid, None)
+        step = 1 if up != (side > 0) else -1
+        root = xyz(*(np.interp(location, u[line][::step], row[::step]) for row in points[line].T))
+        amount = smooth((location + 0.89) / 0.69) * smooth((1.12 - location) / 0.34)
+        length = (0.014 + 0.027 * amount) * (1 + 0.149 * np.cos(1.379 * phase))
+        length *= 1 if up else 0.464
+        sweep = (0.107 + 0.556 * location + 0.105 * np.sin(phase * 2.69)) * side
+        end = 0.371 + 0.232 * location - 1.108 * blink if up else -0.714 - 0.149 * location
+        end += 0.086 * np.sin(phase)
+        s = np.linspace(0, 1, 7)[None, :]
+        tip = xyz(
+            sweep[:, None] * (0.36 + 0.64 * s),
+            -1 + (0.143 + (0.319 * blink if up else 0.148)) * s,
+            end[:, None] + (0.678 * s - 0.678 if up else 0.258 * (1 - s)),
+        )
+        paths.append(root[:, None] + tip * (length[:, None] * s)[..., None])
+        radius = (0.00121 + 0.00153 * amount) * (1.0 if up else 0.521)
+        radii.append(radius[:, None] * (1 - 0.947 * s))
+        tint = rgb("351c20" if up else "914e45")
+        colors.append(tint[None, None] * (0.847 + 0.19 * np.cos(phase[:, None]) + 0.736 * s)[..., None])
+    return fibers(np.vstack(paths), np.vstack(radii), np.vstack(colors), sides=4, normal=(0, 0, 1))
+
+
+def eyebrow(skin, lids, socket, side, raised, furrow, bias):
+    """Fit the arch to the posed forehead and eyelid folds in head space."""
+    b = np.linspace(-1, 1, 61)
     pinch = furrow * (1 - smooth((b + 0.921) / 1.45))
     bx = side * (0.337 + 0.23 * b - 0.029 * pinch + 0.005 * side * bias)
     bz = 0.142 + 0.063 * (1 - (b - 0.19) ** 2) - 0.029 * b + raised * (0.089 - 0.049 * b)
     bz += 0.011 * bias * side * (1 - b * b) - 0.038 * pinch
-    path = xyz(bx, front(bx, bz) - 0.014 - 0.013 * pinch, bz)
-    thickness = 0.001 + 0.033 * (1 - 0.408 * b) * (1 - b**4) ** 0.45
-    # Hair direction changes from near vertical at the nose to almost flat at
-    # the outer end. Individual tips break up the silhouette in close-ups.
-    result.append(tube(path, thickness * 0.84, BROW, M.HAIR, n=12, flat=0.62))
-    u = np.linspace(0, 1, 7)
-    j = np.arange(63)[:, None]
-    progress = 0.03 + j / 70 + 0.011 * np.sin(j * 5.61)
-    q = np.clip(progress + u * (0.04 + progress * 0.066), 0.025, 0.99)
+    # Keep a narrow band of skull triangles above the socket, including
+    # the glabella. Each brow crosses the rim as the face changes.
+    rows = skin.faces[:, 0] // 321
+    mask = (rows >= 89) & (rows <= 156)
+    shell = merge([Mesh(skin.vertices, skin.faces[mask]), lids, socket])
+    guess = front(bx, bz)
+    hits = SurfacePin.cast_many(shell, xyz(bx, guess - 0.175, bz), (0, 1, 0), reach=0.276)
+    by = np.array([hit.point(shell)[1] if hit else y for hit, y in zip(hits, guess, strict=True)])
+    thickness = 0.0007 + 0.0237 * (1 - 0.394 * b) * (1 - b**4) ** 0.655
+    path = xyz(bx, by - 0.00045 - 0.098 * thickness, bz)
+    result = [tube(path, thickness, BROW, M.HAIR, n=14, up=(0, -1, 0), flat=0.406)]
+
+    # At the head the hairs stand nearly upright. Along the body upper
+    # and lower rows meet in a herringbone, then lie flat at the tail.
+    s = np.linspace(0, 1, 7)[None]
+    j = np.arange(93)[:, None]
+    phase = j * 2.4837 + side * 0.571
+    root = 0.016 + j / 103 + 0.009 * np.sin(j * 5.61 + side)
+    travel = (0.033 + 0.062 * smooth(root / 0.446)) * (1 + 0.19 * np.sin(phase * 1.917))
+    q = np.clip(root + s * travel, 0.009, 0.997)
     px, py, pz = (np.interp(q, (b + 1) / 2, c) for c in path.T)
     width = np.interp(q, (b + 1) / 2, thickness)
-    v = (0.798 * np.sin(j * 2.4937) + 0.39 * np.cos(j * 1.381)) * 0.69
-    pz += (v * 0.696 + (u - 0.5) * (1.02 - progress * 0.79)) * width
-    py -= (0.51 + 0.41 * np.sin(u * np.pi)) * width
-    shades = rgb(BROW)[None, None, :] * (0.53 + 0.46 * u + 0.21 * np.sin(j * 1.17))[..., None]
-    result.append(
-        fibers(xyz(px, py, pz), width * (0.079 * (1 - u) + 0.006), shades, sides=4, normal=(0, -1, 0))
-    )
+    lift = 1 - smooth(root / 0.47)
+    level = 0.878 * np.sin(phase) - 0.143 * lift
+    rise = lift * (1.13 - 0.416 * level) - (1 - lift) * (0.394 * level + 0.174)
+    pz += (level + rise * s + 0.212 * np.sin(2.118 * phase + s * 3.14)) * width
+    py -= (0.127 + 0.457 * np.sin(2.297 * s)) * width
+    strand = rgb(BROW)[None, None] * (0.773 + 0.751 * s + 0.307 * np.sin(phase * 1.53))[..., None]
+    radius = width * (0.117 - 0.111 * s)
+    result.append(fibers(xyz(px, py, pz), radius, strand, sides=4, normal=(0, -1, 0)))
     return merge(result)
 
 

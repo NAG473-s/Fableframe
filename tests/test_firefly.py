@@ -141,9 +141,51 @@ class FireflyTests(unittest.TestCase):
             skin = shapes().deform(smile=max(0, expression.smile), open=expression.mouth.opening)
             check(mouth(skin, expression), 409, 39, 18)
         for side in (-1, 1):
-            for blink in (0, 0.5, 0.91, 0.99, 0.999, 0.99999, 1):
+            for blink in (0, 0.5, 0.91, 0.99, 0.999, 0.99949, 0.99999, 1):
                 skin = shapes().deform(smile=0.64)
                 check(eye(skin, side, np.array([-0.31, 0.27]), blink, 0.29, 0.64), 273, 43, 22)
+
+    def test_inner_corner_shares_the_lens_edge_and_shrinks_with_the_blink(self):
+        for side in (-1, 1):
+            area = []
+            for blink in (0, 0.62, 0.98, 0.99949, 1):
+                skin = shapes().deform(smile=0.46)
+                mesh = eye(skin, side, np.array([0.24, -0.07]), blink, 0.21, 0.46)
+                v = mesh.vertices
+                lens = v[v[:, 11] == Material.CORNEA, :3]
+                corner = v[v[:, 11] == Material.SKIN, :3]
+                if blink == 1:
+                    self.assertFalse(len(corner) or len(lens))
+                    continue
+                edge = {row.tobytes() for row in lens}
+                shared = [row for row in corner if row.tobytes() in edge]
+                self.assertEqual(len(shared), 37)
+                self.assertLess((side * corner[:, 0]).max(), 0.21)
+                tris = mesh.faces[(v[mesh.faces, 11] == Material.SKIN).all(axis=1)]
+                a, b, c = v[tris, :3].transpose(1, 0, 2)
+                signed = np.cross(b - a, c - a)[:, 1]
+                self.assertGreater(signed.min(), 0)
+                area.append(signed.sum())
+                self.assertGreater(np.linalg.norm(v[:, 3:6], axis=1).min(), 0.99)
+            self.assertTrue(np.all(np.diff(area) < 0))
+            self.assertLess(area[-1] / area[0], 0.001)
+
+    def test_brow_follows_the_moving_forehead_and_eyelid(self):
+        def sample(side, offset):
+            base = shapes().deform()
+            base.vertices[:, 1] += offset
+            mesh = eye(base, side, np.array([0.042, 0.12]), 0.24, 0.69, 0.28, furrow=0.13)
+            hair = mesh.vertices[mesh.vertices[:, 11] == Material.HAIR]
+            # Both brow arches include the front of the forehead at their peak.
+            return hair[hair[:, 2] > 0.224, :3]
+
+        for side in (-1, 1):
+            rest = sample(side, 0)
+            forward = sample(side, -0.009)
+            self.assertGreater(len(rest), 120)
+            np.testing.assert_allclose(
+                forward - rest, np.broadcast_to([0, -0.009, 0], rest.shape), atol=3e-6
+            )
 
     def test_complexion_is_attached_to_the_face_and_continues_across_the_lids(self):
         base = shapes().deform()
