@@ -503,6 +503,9 @@ def fill_pole(mesh, count):
     """Use one smooth normal where the radial grid collapses to a point."""
     around = mesh.vertices[count : 2 * count - 1, 3:6]
     mesh.vertices[:count, 3:6] = normalize(np.mean(around, axis=0))
+    # The first ring has collapsed to one point. Keep the fan, dropping
+    # the zero-area triangle from each quad without changing vertex order.
+    mesh.faces = mesh.faces[mesh.faces[:, 1] >= count]
 
 
 def seam(rim, inner, dye, smile, opening, *, vertical=None):
@@ -1079,6 +1082,31 @@ def throat(skin, pose, radius=RADIUS):
     grid[: start + 1] = skin_patch
 
 
+def chin_profile(points):
+    """Round Mira's jaw in head space after the lower lip and throat are fitted."""
+    x, y, z = points.T
+    # Roll from the cheeks around the lower jaw. Fade before the neck
+    # turns down towards the collar. Preserve the upper lip and the ears.
+    front = smooth((-y - 0.294) / 0.512)
+    blend = front * smooth((z + 1.37) / 0.286)
+    jaw = smooth((-z - 0.545) / 0.414) * blend
+    side = x * x
+    flank = np.exp(-side / 0.169)
+    center = np.exp(-side / 0.097)
+    x1 = x * (1 + 0.271 * flank * jaw)
+    y1 = y + jaw * (0.062 * center - 0.148 * side * flank)
+    z1 = z + jaw * 0.071 * (0.672 + 0.328 * flank)
+    return xyz(x1, y1, z1)
+
+
+def jawline(mesh):
+    # Apply one map on both sides of the stitched chin and lip boundaries.
+    # Work in small blocks so the normal transport stays in cache.
+    _, y, z = mesh.vertices[:, :3].T
+    active = (z < -0.544) & (y < -0.293) & (z > -1.371)
+    return mesh.deformed(chin_profile, mask=active, chunk_size=8192)
+
+
 def portrait(pose, expression, t, constriction=0):
     head = pose.matrix("head")
     skin = shapes().deform(
@@ -1088,9 +1116,7 @@ def portrait(pose, expression, t, constriction=0):
     throat(skin, pose)
     parts = [
         skin,
-        details(),
         mouth(skin, expression),
-        sway(t),
     ]
     for side, sign in ((-1, "R"), (1, "L")):
         parts.append(earring().moved(pendant_frame(head, side, t)))
@@ -1111,5 +1137,6 @@ def portrait(pose, expression, t, constriction=0):
                 bias=0.77,
             )
         )
+    shaped = jawline(merge(parts))
     head[:3, :3] *= RADIUS
-    return merge(parts).moved(head)
+    return merge([shaped, details(), sway(t)]).moved(head)

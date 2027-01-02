@@ -41,13 +41,14 @@ from examples.firefly.portrait import (
     ear,
     eye,
     facial_motion,
+    jawline,
     mouth,
     pendant_frame,
     shapes,
     sway,
     throat,
 )
-from fableframe import Expression, FrameRange, Material, Mouth, SurfacePin, project, render
+from fableframe import Expression, FrameRange, Material, Mouth, SurfacePin, merge, project, render
 from fableframe.geometry import transform
 from fableframe.production import Take
 
@@ -310,6 +311,39 @@ class FireflyTests(unittest.TestCase):
             normal = np.cross(b - a, c - a)
             self.assertGreater(np.linalg.norm(normal, axis=1).min(), 1e-6, t)
             self.assertGreater((normal[:, None, :] * v[:, :, 3:6]).sum(axis=2).min(), 0, t)
+
+    def test_round_chin_follows_the_open_mouth_and_meets_the_neck(self):
+        for t in (0.41, 2.79, 4.38, 5.21, 6.197, 7.47):
+            actor = performance(t)
+            e = actor.face
+            skin = shapes().deform(smile=max(0, e.smile), open=e.mouth.opening)
+            facial_motion(skin, e)
+            throat(skin, actor.pose)
+            lips = mouth(skin, e)
+            before = merge([skin, lips])
+            after = jawline(before)
+            size = len(skin.vertices)
+            base = before.vertices[:size].reshape(193, 321, 12)
+            head = after.vertices[:size].reshape(193, 321, 12)
+            # Round the point and carry the volume out towards both cheeks.
+            np.testing.assert_array_equal(head[0], base[0])
+            np.testing.assert_array_equal(head[64:], base[64:])
+            self.assertGreater(head[20, 160, 2] - base[20, 160, 2], 0.045)
+            for column in (100, 220):
+                self.assertGreater(abs(head[20, column, 0]), 1.09 * abs(base[20, column, 0]))
+            # Check the stitch in position, normal, pigment and roughness.
+            seam = {row.tobytes() for row in head[28:61, 74:247].reshape(-1, 12)}
+            joined = sum(row.tobytes() in seam for row in after.vertices[size:])
+            self.assertGreaterEqual(joined, 409)
+            np.testing.assert_array_equal(before.vertices[:, 6:], after.vertices[:, 6:])
+            affected = np.any(before.vertices[:, :3] != after.vertices[:, :3], axis=1)
+            faces = after.faces[affected[after.faces].any(axis=1)]
+
+            def normals(mesh):
+                a, b, c = mesh.vertices[faces, :3].transpose(1, 0, 2)
+                return np.cross(b - a, c - a)
+
+            self.assertTrue(np.all((normals(before) * normals(after)).sum(axis=1) > 0))
 
     def test_landing_and_takeoff_have_different_reactions(self):
         self.assertLess(abs(respiration(4.52) - respiration(4.28)), 0.04)
