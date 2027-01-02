@@ -61,18 +61,25 @@ def features(x, z, smile=0, drop=0):
     # Recess the nostrils behind a turned alar rim, with a small
     # columella and a crease beneath each wing of the nose.
     arch = -0.334 + 0.138 * (u - 0.09)
-    nose -= 0.065 * bump(u, z, 0.094, arch, 0.036, 0.018)
+    nose -= 0.077 * bump(u, z, 0.093, arch, 0.037, 0.018)
+    nose += 0.019 * bump(u, z, 0.142, arch + 0.031, 0.052, 0.042)
+    nose += 0.017 * bump(x, z, 0, -0.317, 0.091, 0.079)
     nose += 0.033 * bump(x, z, 0, -0.347, 0.041, 0.029)
-    nose -= 0.016 * bump(u, z, 0.169, -0.32, 0.029, 0.052)
+    nose -= 0.028 * bump(u, z, 0.172 + 0.17 * (z + 0.31), -0.319, 0.022, 0.047)
+    nose += 0.014 * bump(u, z, 0.051 - (z + 0.42) * 0.193, -0.435, 0.026, 0.054)
     nose -= 0.017 * bump(x, z, 0, -0.428, 0.034, 0.061)
     cheeks = (0.072 + 0.043 * smile) * bump(u, z, 0.425, -0.289 + 0.054 * smile, 0.248, 0.169)
     cheeks += 0.014 * smile * bump(u, z, 0.372, -0.338, 0.122, 0.114)
+    cheeks += 0.021 * bump(u, z, 0.542, -0.213, 0.212, 0.125)
+    cheeks -= 0.018 * bump(u, z, 0.571, -0.49, 0.19, 0.191)
     sockets = -0.078 * bump(u, z, EYES, -0.026, 0.23, 0.128)
     ridge = 0.043 * bump(u, z, 0.34, 0.173, 0.32, 0.124)
     lips = 0.069 * bump(x, z, 0, -0.517, 0.302, 0.123) - 0.023 * bump(x, z, 0, -0.678, 0.23, 0.049)
     chin = (0.097 - 0.044 * drop) * bump(x, z, 0, -0.804, 0.247, 0.134)
     corners = -0.029 * smile * bump(u, z, 0.318 + 0.01 * np.sign(x), -0.464, 0.036, 0.054)
     fold = -0.017 * smile * bump(u, z, 0.248 - 0.68 * (z + 0.39), -0.413, 0.043, 0.122)
+    lips -= 0.013 * bump(x, z, 0.024, -0.672, 0.181, 0.044)
+    chin += 0.011 * bump(u, z, 0.098, -0.797, 0.089, 0.069)
     return nose + cheeks + sockets + ridge + lips + chin + corners + fold
 
 
@@ -89,10 +96,19 @@ def tint(x, z):
     lip = bump(u, z, 0.03, -0.502, 0.287, 0.112)
     base = mix(rgb(SKIN), rgb("f6a07c"), 0.53 * np.exp(-((x / 0.73) ** 2 + (z / 0.83) ** 2)))
     base = mix(base, rgb("e46252"), blush * 0.46 + nose * 0.24 + lip * 0.36)
-    base = mix(base, rgb("8f4438"), 0.34 * makeup)
+    socket = bump(u, z, 0.293, -0.057, 0.241, 0.133)
+    trough = bump(u, z, 0.296, -0.154 + 2.67 * (u - 0.342) ** 2, 0.184, 0.025)
+    base = mix(base, rgb("8f4438"), 0.399 * makeup + 0.236 * socket)
+    base = mix(base, rgb("95493e"), 0.168 * trough)
+    base = mix(base, rgb("965243"), 0.274 * bump(u, z, 0, -0.672, 0.22, 0.043))
     arch = -0.336 + 0.138 * (u - 0.09)
-    nostril = bump(u, z, 0.095, arch, 0.035, 0.015)
-    base = mix(base, rgb("571e27"), 0.79 * smooth(1.49 * nostril))
+    nostril = bump(u, z, 0.095, arch, 0.042, 0.018)
+    side = bump(u, z, 0.157, -0.223, 0.057, 0.129)
+    tip = bump(x, z, 0, -0.275, 0.158, 0.1)
+    rim = bump(u, z, 0.171 + 0.17 * (z + 0.31), -0.323, 0.023, 0.038)
+    base = mix(base, rgb("a94c37"), 0.27 * side + 0.459 * rim)
+    base = mix(base, rgb("ec7052"), 0.30 * tip)
+    base = mix(base, rgb("430f14"), 0.896 * smooth(1.55 * nostril))
     return mix(base, rgb("b2503a"), 0.284 * bump(u, z, 0.15, -0.328, 0.043, 0.024))
 
 
@@ -351,9 +367,9 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squ
     border = tint(outer_x, outer_z)
     dye = np.where(upper[:, None], rgb("8c4537"), rgb("ce7860"))
     pigment = mix(dye, border, smooth(t / 0.79))
-    pigment *= 1 - 0.279 * depth[..., None] - 0.105 * lower[..., None]
+    pigment *= 1 - 0.419 * depth[..., None] - 0.167 * lower[..., None]
     wet = np.exp(-(((t - 0.14) / 0.071) ** 2)) * ~upper * ridge
-    pigment += np.array([0.043, 0.015, 0.012]) * wet[..., None]
+    pigment += np.array([0.113, 0.048, 0.062]) * wet[..., None]
     uv = complexion(rx, rz)
     uv[..., 0] = np.maximum(0.117, uv[..., 0] - 0.363 * wet)
     uv[..., 1] += 0.495 * ridge * (1 - smooth(t))
@@ -554,7 +570,8 @@ def mouth(skin, expression):
         # The corners rise at different speeds, with a shallower groove
         # along the lower lip and two peaks at the centre of the upper lip.
         line = -0.544 + 0.077 * smile * q * q + side * 0.032 * q + 0.011 * smile
-        line -= 0.0042 * np.exp(-((q / 0.183) ** 2))
+        line += 0.0021 * np.exp(-((q / 0.171) ** 2))
+        line -= 0.0047 * np.exp(-(((np.abs(q) - 0.50) / 0.329) ** 2))
         return line + 0.22 * gap * bow, line - 0.78 * gap * bow
 
     def lips(q):
@@ -569,8 +586,8 @@ def mouth(skin, expression):
     strength = 1 - u**4
     protrude = 0.004 + (0.031 + 0.032 * roundness) * strength
     y = front(x, z, smile, opening) - protrude
-    accent = 0.016 * np.exp(-(((np.abs(u) - 0.287) / 0.175) ** 2))
-    thickness = np.where(upper, 0.044 + accent, 0.061 + 0.005 * opening)
+    accent = 0.021 * np.exp(-(((np.abs(u) - 0.298) / 0.212) ** 2))
+    thickness = np.where(upper, 0.038 + accent, 0.057 + 0.005 * opening)
     # Carry the slope of the smile through the roll. Without this
     # offset the lip can fold over itself near a raised corner.
     wide = 0.0215 * u**3
@@ -586,7 +603,8 @@ def mouth(skin, expression):
     border = tint(outer_x, outer_z)
     vermilion = np.where(upper[:, None], rgb("ae4940"), rgb("e57464"))
     pigment = mix(rgb("662136"), vermilion, smooth(t / 0.287))
-    pigment = mix(pigment, border, smooth((t - 0.568) / 0.432))
+    pigment = mix(pigment, border, smooth((t - 0.436) / 0.564))
+    pigment *= 1 - 0.231 * (smooth((abs(u) - 0.62) / 0.35) * (1 - smooth(t)))[..., None]
     # The wet edge travels with the lip roll. Its reflection follows the
     # actual light sources. Vertical grooves soften near the corners.
     moisture = (1 - smooth((t - 0.462) / 0.45)) * smooth(np.abs(v) / 0.61)

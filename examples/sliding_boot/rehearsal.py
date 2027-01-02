@@ -273,18 +273,20 @@ def courtyard_lights(knights):
     brin, tavi = (world(i, k.eyes) for i, k in enumerate(knights))
     return replace(
         sun(),
-        key=(-0.421, -0.812, 0.446),
-        sun=(0.344, 0.856, 0.761),
-        sun_color=(3.31, 1.773, 0.784),
-        key_radius=0.148,
-        key_color=(1.23, 1.017, 0.931),
-        ambient=0.549,
-        bloom=0.327,
-        subsurface=0.00227,
+        key=(-0.718, -0.675, 0.489),
+        sun=(0.238, 0.88, 0.764),
+        sun_color=(4.141, 2.4, 1.128),
+        key_radius=0.184,
+        key_color=(1.81, 1.44619, 1.23985),
+        ambient=0.414,
+        bounce=1.09,
+        exposure=0.703,
+        bloom=0.303,
+        subsurface=0.001781,
         lamps=(
             Lamp(
                 np.add(brin, (0.876, -0.144, 0.361)),
-                (0.356, 0.298, 0.264),
+                (0.36668, 0.30694, 0.27192),
                 0.234,
                 target=brin,
                 beam=54,
@@ -300,7 +302,7 @@ def courtyard_lights(knights):
             ),
             Lamp(
                 np.add(brin, (-0.23, -0.923, 0.186)),
-                (0.172, 0.302, 0.543),
+                (0.124528, 0.218648, 0.393132),
                 0.243,
                 target=brin,
                 beam=44,
@@ -308,7 +310,7 @@ def courtyard_lights(knights):
             ),
             Lamp(
                 np.add(tavi, (0.281, -0.924, 0.199)),
-                (0.132, 0.162, 0.377),
+                (0.110352, 0.135432, 0.315172),
                 0.231,
                 target=tavi,
                 beam=51,
@@ -316,7 +318,7 @@ def courtyard_lights(knights):
             ),
             Lamp(
                 np.add(brin, (0.756, 0.212, 0.117)),
-                (0.329, 0.366, 0.458),
+                (0.42112, 0.46848, 0.58624),
                 0.159,
                 target=brin,
                 beam=31,
@@ -324,7 +326,7 @@ def courtyard_lights(knights):
             ),
             Lamp(
                 np.add(tavi, (-0.735, 0.286, 0.072)),
-                (0.378, 0.339, 0.438),
+                (0.391608, 0.351204, 0.453768),
                 0.123,
                 target=tavi,
                 beam=30,
