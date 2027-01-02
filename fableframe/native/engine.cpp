@@ -2,6 +2,7 @@
 #include "optics.hpp"
 #include <cstring>
 #include <exception>
+#include <type_traits>
 
 // Gather samples over a lens disk. Focused geometry occludes the far field.
 static V defocus(const vector<V> &image, const vector<float> &radius, int x, int y, const Buffer &g,
@@ -138,6 +139,8 @@ extern "C" void develop_film(const V *pixels, uint8_t *result, int count) {
 // and ray geometry depend on that pose, never on a camera pixel offset.
 static int render_samples(Settings s, const Vertex *vertices, int nv, const Triangle *indices, int nt,
                           uint8_t *rgb, const float *offsets, int samples) {
+    if (s.lampCount < 0 || s.lampCount > maxLamps)
+        return 1;
     if (s.indirect < 0 || s.indirect > maxIndirect || samples < 1 || samples > 256 ||
         (samples > 1 && (!offsets || !s.linear)))
         return 1;
@@ -196,13 +199,20 @@ static int render_samples(Settings s, const Vertex *vertices, int nv, const Tria
         vector<V> hdr, gloss;
         {
             Bounce gi(s, key, sun, camera, *rays);
-            Lighting light{s, key, sun, camera, gi};
+            Lighting light{s, key, sun, camera, gi, *rays};
             hdr.resize(w * h);
             gloss.resize(w * h);
+            // Dispatch once per view so shots without lamps keep a compact shader.
+            auto shade = [&](auto local) {
 #pragma omp parallel for schedule(dynamic, 8)
-            for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x)
-                    hdr[y * w + x] = light.shade(x, y, gloss[y * w + x]);
+                for (int y = 0; y < h; ++y)
+                    for (int x = 0; x < w; ++x)
+                        hdr[y * w + x] = light.shade<decltype(local)::value>(x, y, gloss[y * w + x]);
+            };
+            if (s.lampCount)
+                shade(std::true_type{});
+            else
+                shade(std::false_type{});
         }
         // Diffusion, haze and optics read depth and material flags only.
         vector<Surface>().swap(camera.surface);

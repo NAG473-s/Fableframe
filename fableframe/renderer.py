@@ -15,12 +15,23 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from .lamps import MAX_LAMPS, Lamp
+
 NATIVE = Path(__file__).parent / "native"
 Vec = tuple[float, float, float]
 
 
+class _Local(Structure):
+    _fields_ = [("values", c_float * 13), ("shadow_rays", c_int)]
+
+
 class _Settings(Structure):
-    _fields_ = [("values", c_float * 48), ("output", c_int * 6)]
+    _fields_ = [
+        ("values", c_float * 48),
+        ("output", c_int * 6),
+        ("lamp_count", c_int),
+        ("lamps", _Local * MAX_LAMPS),
+    ]
 
 
 @lru_cache(maxsize=1)
@@ -132,6 +143,7 @@ class Lighting:
     vignette: float = 0.175
     clouds: float = 0.0
     bounce: float = 1.0
+    lamps: tuple[Lamp, ...] = ()
 
 
 def render(
@@ -226,6 +238,14 @@ def _render(mesh, camera, lighting, size, ss, quality, indirect, jitter, linear,
     if min(w, h, ss) < 1 or w * h * ss * ss > 36_000_000:
         raise ValueError("Frame must contain 1 to 36 million samples")
     cfg = _Settings((c_float * 48)(*params), (c_int * 6)(w, h, ss, int(quality), indirect, int(linear)))
+    if not isinstance(lighting.lamps, tuple) or len(lighting.lamps) > MAX_LAMPS:
+        raise ValueError(f"Provide a tuple of up to {MAX_LAMPS} local lights")
+    for lamp in lighting.lamps:
+        if not isinstance(lamp, Lamp):
+            raise ValueError("Expected Lamp objects")
+        if any(lamp.color):
+            cfg.lamps[cfg.lamp_count] = _Local((c_float * 13)(*lamp.parameters()), lamp.shadow_rays)
+            cfg.lamp_count += 1
     v = np.ascontiguousarray(mesh.vertices, dtype=np.float32)
     src = np.asarray(mesh.faces)
     if src.size and (src.dtype.kind not in "iu" or src.max() >= len(v) or src.min() < 0):

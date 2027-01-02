@@ -7,6 +7,7 @@ from .camera import CameraTrack, orbit, project, pull_focus, unproject
 from .edit import FrameRange, Shot, Timeline
 from .exposure import Exposure, StackedViews
 from .geometry import Material, Mesh, merge
+from .lamps import Lamp, blackbody
 from .renderer import Camera, Lighting, develop, render
 from .skeleton import Joint, Pose, Skeleton, Skin
 from .walk import Foot, Walk
@@ -21,6 +22,7 @@ __all__ = [
     "Foot",
     "FrameRange",
     "Joint",
+    "Lamp",
     "Lighting",
     "Material",
     "Mesh",
@@ -33,6 +35,7 @@ __all__ = [
     "Timeline",
     "VisemeTrack",
     "Walk",
+    "blackbody",
     "develop",
     "human_skeleton",
     "merge",

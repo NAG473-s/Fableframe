@@ -137,6 +137,32 @@ struct Vertex {
 struct Triangle {
     int a, b, c;
 };
+constexpr int maxLamps = 8;
+struct Lamp {
+    V position, color, axis;
+    float radius, invRange2, outer, inner;
+    int shadowRays;
+
+    // Return the finite-source inverse-square intensity and the unit
+    // direction from receiver to centre. A quartic window bounds the work.
+    float falloff(V delta, V &dir, float &distance) const {
+        float d2 = dot(delta, delta), r2 = d2 * invRange2;
+        if (r2 >= 1 || d2 < 1.e-14f)
+            return 0;
+        distance = std::sqrt(d2);
+        dir = delta / distance;
+        float beam = 1;
+        if (outer > -1) {
+            float angle = -dot(dir, axis);
+            if (angle < outer)
+                return 0;
+            if (inner > outer)
+                beam = smooth(outer, inner, angle);
+        }
+        return beam * sq(1 - sq(r2)) / (d2 + sq(radius));
+    }
+};
+
 struct Settings {
     V eye, target, key, sun, sky, haze, keyColor, sunColor;
     float lens, focus, fstop, exposure, fog, bloom, roll, ambient;
@@ -144,9 +170,12 @@ struct Settings {
     V point, pointColor;
     float pointRadius, mist, vignette, clouds, bounce, jitterX, jitterY;
     int width, height, samples, quality, indirect, linear;
+    int lampCount;
+    Lamp lamps[maxLamps];
 };
 static_assert(sizeof(Vertex) == 12 * sizeof(float));
-static_assert(sizeof(Settings) == 54 * sizeof(float));
+static_assert(sizeof(Lamp) == 14 * sizeof(float));
+static_assert(sizeof(Settings) == (55 + 14 * maxLamps) * sizeof(float));
 
 struct View {
     V eye, forward, right, down;

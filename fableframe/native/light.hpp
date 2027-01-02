@@ -69,8 +69,66 @@ struct Lighting {
     const Shadow &keyMap, &sunMap;
     const Buffer &camera;
     const Bounce &gi;
+    const RayScene &rays;
 
-    V shade(int x, int y, V &gloss) const {
+    float visibility(const Lamp &lamp, V p, V n, V direction, const Pattern &pattern) const {
+        int count = lamp.shadowRays;
+        if (count == 0)
+            return 1;
+        V a = unit(cross(direction, std::abs(direction.z) < .98f ? V{0, 0, 1} : V{0, 1, 0}));
+        V b = cross(direction, a);
+        // Keep the receiver's own triangle behind the outgoing shadow ray.
+        V start = p + n * (dot(direction, n) < 0 ? -.00075f : .00075f);
+        V delta = lamp.position - start;
+        float scale = count > 1 ? lamp.radius / std::sqrt(float(count)) : 0;
+        int clear = 0;
+        for (int i = 0; i < count; ++i) {
+            V d = pattern[i];
+            V ray = delta + (a * d.x + b * d.y) * (d.z * scale);
+            Contact hit{-1, length(ray) - .0003f};
+            clear += !rays.trace(start, unit(ray), hit);
+        }
+        return float(clear) / count;
+    }
+
+    // Evaluate the source disk once for diffuse lighting and its glint.
+    // The light's apparent angular radius broadens a nearby reflection.
+    void lamps(V p, V n, V eye, V base, float nv, float wrap, int material, const Pattern &pattern,
+               V &direct, V &glints) const {
+        bool metal = material == Metal;
+        float roughness = metal               ? .163f
+                          : material == Gem   ? .112f
+                          : material == Eye   ? .068f
+                          : material == Water ? .044f
+                          : material == Skin  ? .448f
+                                              : .61f;
+        float strength = material == Fabric ? .009f : material == Gem ? .091f : .034f;
+        for (int k = 0; k < s.lampCount; ++k) {
+            const auto &lamp = s.lamps[k];
+            V dir;
+            float distance;
+            float power = lamp.falloff(lamp.position - p, dir, distance);
+            if (power <= 0)
+                continue;
+            float nl = dot(n, dir);
+            if (nl <= -wrap)
+                continue;
+            float visible = visibility(lamp, p, n, dir, pattern);
+            if (visible == 0)
+                continue;
+            V light = lamp.color * (visible * power);
+            direct += light * sat((nl + wrap) / (1 + wrap));
+            if (nl <= 0)
+                continue;
+            V h = unit(eye + dir);
+            float alpha = std::min(.91f, std::sqrt(sq(roughness) + .46f * sq(lamp.radius / distance)));
+            float f = pow5(1 - sat(dot(eye, h)));
+            V tint = metal ? mix(base, white, f) : white * (strength + (1 - strength) * f);
+            glints += light * tint * std::min(16.f, ggx(dot(n, h), nv, nl, alpha) * pi);
+        }
+    }
+
+    template <bool local> V shade(int x, int y, V &gloss) const {
         auto &v = camera.view;
         int i = y * v.w + x;
         float z = camera.depth[i];
@@ -110,10 +168,14 @@ struct Lighting {
         }
         float lamp = sat((dot(pointDir, n) + wrap) / (1 + wrap));
         V direct = s.keyColor * (a * (key * .97f + .03f)) + s.sunColor * (b * sun) + pointLight * lamp;
+        V glints;
+        if constexpr (local)
+            lamps(p, n, eyeDir, c, nv, wrap, f.material, rotation, direct, glints);
         V light = indirect + direct * (.818f + .182f * ao);
         if (f.material == Eye) {
             V eyeLight = white * (.38f + .25f * ao) + indirect * .38f + direct * .203f;
-            return iris(f.u, f.v, c, eyeLight * (.42f + .58f * ao), key);
+            V result = iris(f.u, f.v, c, eyeLight * (.42f + .58f * ao), key);
+            return local ? result + glints : result;
         }
         V reflection = n * (2 * nv) - eyeDir;
         V spec;
@@ -126,6 +188,8 @@ struct Lighting {
             float spark = .028f * std::pow(sat(dot(reflection, s.key)), 14.f) * key;
             V through = c * (indirect * .82f + direct * .49f + V{.09f, .163f, .18f});
             V water = mix(through, reflected, fresnel) + s.sunColor * (flash * .083f) + s.keyColor * spark;
+            if constexpr (local)
+                water += glints;
             return mix(water, s.haze, 1 - std::exp(-s.fog * std::max(0.f, z - s.focus * .89f)));
         }
         if (hair) {
@@ -213,6 +277,8 @@ struct Lighting {
                 spec += mix(V{.13f, .24f, .474f}, white, .085f) * (rim * ao * (cloth ? .44f : .19f));
             }
         }
+        if constexpr (local)
+            spec += glints;
         V base = c * light;
         float dist = std::max(0.f, z - s.focus * .89f);
         float haze = 1 - std::exp(-s.fog * dist);

@@ -375,7 +375,12 @@ class RayScene {
 
   public:
     RayScene(const Vertex *v, const Triangle *f, int n, const Settings &s) : vertices(v), indices(f) {
-        if (!s.indirect)
+        // A shadow-casting lamp may see an occluder beyond the camera's
+        // short bounce range. Include the whole scene for that opt-in pass.
+        bool shadows = false;
+        for (int i = 0; i < s.lampCount; ++i)
+            shadows |= s.lamps[i].shadowRays > 0;
+        if (!s.indirect && !shadows)
             return;
         keys.reserve(n);
         V center = s.target;
@@ -386,7 +391,7 @@ class RayScene {
                 continue;
             V a = v[f[i].a].position, b = v[f[i].b].position, c = v[f[i].c].position;
             V d = maximum(minimum(a, minimum(b, c)) - center, center - maximum(a, maximum(b, c)));
-            if (std::max({d.x, d.y, d.z}) > reach)
+            if (!shadows && std::max({d.x, d.y, d.z}) > reach)
                 continue;
             keys.push_back({Primitive{a, b - a, c - a, i}.center(), i});
         }

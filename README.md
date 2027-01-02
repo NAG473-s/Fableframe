@@ -299,6 +299,31 @@ from meshes with identical topology and vertex order. Call
 `deform(smile=0.7, blink=0.2)` on that object. The new mesh interpolates
 positions and normals while keeping the neutral UVs, colours and materials.
 
+## Local light and colour
+
+```python
+from fableframe import Lamp, Lighting, blackbody
+
+lantern = Lamp((0.2, -0.5, 1.15), blackbody(2300, 0.41),
+               radius=0.075, reach=1.9, shadow_rays=6)
+window = Lamp((-2.0, -0.5, 2.8), (0.25, 0.48, 1.5),
+              target=(0, 0, 1), beam=36, feather=0.45)
+light = Lighting(ambient=0.45, lamps=(lantern, window))
+```
+
+Attach up to eight [local lamps](fableframe/lamps.py) to a lighting setup.
+The radius softens the inverse-square falloff and sets the apparent size of
+specular highlights. Reach fades illumination smoothly to zero. A target
+turns the lamp into a spotlight. Beam is the full outer angle in degrees.
+`blackbody(kelvin, power)` approximates a thermal emitter in linear sRGB and
+scales its brightest channel to `power`.
+
+Use zero shadow rays for fill light, one for a hard shadow or up to sixteen
+to sample a disk facing the receiver. Shadowed lamps trace the full scene
+even when diffuse bounce is off. This can add substantial time and memory.
+Lamps contribute direct light and specular highlights. Their geometry and
+visible glow are authored separately with emissive materials.
+
 ## Rendering model
 
 The CPU renderer clips triangles at the near plane, interpolates attributes in perspective and tests each pixel against a depth buffer. Conservative 8 × 8 depth tiles let the rasterizer skip hidden surfaces. Two filtered shadow maps, screen-space occlusion, material shaders and optional local ray tracing light the scene. The ray hierarchy batches bounds and triangle tests where supported.
