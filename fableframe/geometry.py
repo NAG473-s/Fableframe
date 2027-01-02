@@ -36,22 +36,23 @@ def normalize(a):
     return a / np.maximum(np.linalg.norm(a, axis=-1, keepdims=True), 1e-10)
 
 
-def transform(at=(0, 0, 0), rot=(0, 0, 0), scale=1):
-    """Local scale, Euler rotation in degrees, then translation."""
+def _rotation(rot):
     x, y, z = np.deg2rad(rot)
     a, b, c = np.cos([x, y, z])
     d, e, f = np.sin([x, y, z])
-    m = np.eye(4, dtype=np.float32)
-    m[:3, :3] = (
-        np.array(
-            [
-                [b * c, c * d * e - a * f, a * c * e + d * f],
-                [b * f, a * c + d * e * f, a * e * f - c * d],
-                [-e, b * d, a * b],
-            ]
-        )
-        * scale
+    return np.array(
+        [
+            [b * c, c * d * e - a * f, a * c * e + d * f],
+            [b * f, a * c + d * e * f, a * e * f - c * d],
+            [-e, b * d, a * b],
+        ]
     )
+
+
+def transform(at=(0, 0, 0), rot=(0, 0, 0), scale=1):
+    """Local scale, Euler rotation in degrees, then translation."""
+    m = np.eye(4, dtype=np.float32)
+    m[:3, :3] = _rotation(rot) * scale
     m[:3, 3] = at
     return m
 
@@ -70,6 +71,62 @@ class Mesh:
 
     def place(self, at=(0, 0, 0), rot=(0, 0, 0), scale=1):
         return self.moved(transform(at, rot, scale))
+
+    def instances(self, at, rot=(0, 0, 0), scale=1, *, colors=None):
+        """Expand many placements of a mesh in order, preserving normals and UVs.
+
+        Use N x 3 translations and shared or per-copy XYZ rotations and scales.
+        An N x 1 scale gives one size per copy. Optional linear RGB rows replace
+        the original vertex colors. The result is a single editable mesh.
+        """
+        at = np.asarray(at)
+        if at.ndim != 2 or at.shape[1] != 3:
+            raise ValueError("Expected N x 3 translations")
+        count = len(at)
+        rot = np.broadcast_to(np.asarray(rot), at.shape)
+        extent = np.broadcast_to(np.asarray(scale), at.shape)
+        if not count or not len(self.vertices):
+            return merge([])
+        if count * len(self.vertices) > np.iinfo(np.int32).max:
+            raise ValueError("Too many vertices for a mesh")
+        if not all(np.isfinite(a).all() for a in (at, rot, extent)) or np.any(extent == 0):
+            raise ValueError("Expected finite placements with nonzero scales")
+        if colors is not None:
+            colors = np.broadcast_to(rgb(colors) if isinstance(colors, str) else colors, at.shape)
+            if not np.isfinite(colors).all():
+                raise ValueError("Expected finite RGB colors")
+
+        # Same Euler order, rounding and inverse-transpose as moved(transform(...)).
+        axes = _rotation(rot.T).transpose(2, 0, 1)
+        factor = scale if np.ndim(scale) == 0 else extent[:, None, :]
+        with np.errstate(over="ignore"):
+            axes = np.ascontiguousarray(axes * factor, dtype=np.float32)
+            origins = at.astype(np.float32, copy=False)
+        if not (np.isfinite(axes).all() and np.isfinite(origins).all()):
+            raise ValueError("Placement exceeds mesh precision")
+        try:
+            inverse = np.linalg.inv(axes)
+        except np.linalg.LinAlgError as error:
+            raise ValueError("Singular placement") from error
+        if not np.isfinite(inverse).all():
+            raise ValueError("Scale exceeds mesh precision")
+
+        n = len(self.vertices)
+        vertices = np.empty((count, n, 12), np.float32)
+        vertices[..., 6:] = self.vertices[:, 6:]
+        if colors is not None:
+            vertices[..., 6:9] = colors[:, None, :]
+        # Bound temporary matrix products when an entire forest is expanded.
+        chunk = max(1, 65536 // n)
+        for i in range(0, count, chunk):
+            block = slice(i, i + chunk)
+            positions = self.vertices[:, :3] @ axes[block].swapaxes(-1, -2)
+            positions += origins[block, None, :]
+            vertices[block, :, :3] = positions
+            vertices[block, :, 3:6] = self.vertices[:, 3:6] @ inverse[block]
+        offsets = np.arange(count, dtype=np.int32)[:, None, None] * n
+        faces = self.faces + offsets
+        return Mesh(vertices.reshape(-1, 12), faces.reshape(-1, 3))
 
 
 def merge(parts):

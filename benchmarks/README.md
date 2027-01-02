@@ -348,3 +348,21 @@ A second comparison used all 612 frames in order, read into memory from the fini
 | WebM | libvpx VP9 realtime, speed 5, quantizer 6, Opus | 46.44, 56.26, 48.76 | 48.76 s | 76.64 |
 
 The Baseline files matched byte for byte after the 32-byte file type box. An earlier pass with overlapping local work gave medians of 26.38 s for MP4 and 26.46 s for 3GP. Timing varied enough that the numbers do not establish a speed advantage for either container. The High Profile file matched the [published MP4](../films/Test-663.mp4) exactly. Decoding the AVI recovered the exact pixels and PCM audio. Luma PSNR over the complete sequence was 43.53 dB for the H.264 encodes and 43.77 dB for VP9, calculated from decoded RGB with Rec. 709 coefficients. These measurements cover the export stage only.
+
+### Repeated mesh placement
+
+`OPENBLAS_NUM_THREADS=1 uv run --frozen python -m benchmarks.instances` alternates
+a Python loop of `place` calls followed by `merge` with `Mesh.instances`. It checks
+all vertex attributes and triangle indices first. Median of ten runs in
+milliseconds on the four-CPU Linux host above, with one OpenBLAS thread.
+
+| Copies | Sides | Loop and merge | Batch |
+| ---: | ---: | ---: | ---: |
+| 3,600 | 7 | 130.63 | 10.06 |
+| 768 | 12 | 27.41 | 4.27 |
+| 128 | 24 | 5.86 | 2.08 |
+| 32 | 40 | 2.08 | 1.38 |
+
+These measurements cover building geometry only. The batch still expands
+every triangle. Cache static sets and use batching for foliage, crowds or
+props that need to move independently.
