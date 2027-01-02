@@ -360,6 +360,11 @@ def performance(t):
         swivel = curve(t, (2.31, 0), (2.94, 15), (3.4, 8), (4.39, 5), (5.38, 1), (6.28, 13), (7.5, 6))
         pose.swivel("shoulder.L", "elbow.L", "wrist.L", swivel)
     offer(pose, t, raise_arm)
+    # Forearm roll follows the rotation of the hand. Isolate pronation
+    # from wrist flexion, and let the loose cloth turn less than the palm.
+    for sign in "LR":
+        twist = pose.axial_twist("wrist." + sign)
+        pose.turn("foreTwist." + sign, (0, 0, 0.53 * twist))
     palm = pose.point("wrist.L", PERCH)
     approach = curve(
         t,

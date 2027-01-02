@@ -302,9 +302,15 @@ recompute the normals.
 and `clearance` allows room for the inner fold. Both are positive lengths
 in model units. Leave extra length on each side for thick fabric and tight
 bends. The function handles swing only. Apply axial twist separately and
-avoid a full 180-degree reversal where the fold plane is undefined. See
-[Mira's sleeves](examples/firefly/costume.py) for the combined shoulder
-and elbow, with rigid trim and a fitted wrist cuff.
+avoid a full 180-degree reversal where the fold plane is undefined.
+
+`pose.axial_twist("wrist.L")` isolates local roll around +Z in degrees
+even while the wrist bends. Use `reference=180` for gestures that cross
+180 degrees, or the default zero for a palm moving through its neutral
+position. An exact reversal of Z makes the twist ambiguous.
+[Mira's sleeves](examples/firefly/costume.py) use the forearm twist
+bone to turn the cuff and the fabric folds. The sampling rings stay
+in place to avoid pulling triangles across the elbow crease.
 
 ### Follow-through
 

@@ -404,23 +404,22 @@ def pattern(side):
     z, rx, ry = spline(profile, 103).T[:, :, None]
     a = np.linspace(-np.pi, np.pi, 65)
     yoke = np.clip((z - 0.196) / 0.137, 0, 1)
-    wrinkle = 0.0016 * np.sin(4 * a + 11 * z)
-    x = (rx + wrinkle) * np.sin(a)
-    y = -(ry + wrinkle) * np.cos(a)
+    x = rx * np.sin(a)
+    y = -ry * np.cos(a)
     height = z - side * x * yoke * 0.44
     grid = xyz(x - side * 0.046 * yoke**2, y, height)
     # Sew a sloping yoke onto the clavicle. Leave the trim on the humerus.
     w = np.clip((height - 0.201 - side * grid[..., 0] * 0.347) / 0.124, 0, 1)
     w = w * w * (3 - 2 * w)
-    # A shallow diagonal gather on each side of the inner elbow.
-    diagonal = z + 0.011 * np.sin(2 * a + 0.72) + side * 0.004 * np.sin(a)
-    wrinkle = np.sin(diagonal * 143 + 0.7) * np.exp(-((z / 0.09) ** 2))
     radial = xyz(np.sin(a), -np.cos(a), 0)
     # Restrict the shoulder solver to rows above the mid-biceps. When
     # she lifts her palm to her face, part of the bent forearm comes
     # back into the shoulder's local bend region.
     yoke_start = np.searchsorted(z[:, 0], 0.114)
-    return grid, radial, wrinkle, w[..., None], yoke_start
+    # Let loose fabric slip near the elbow and tighten at the cuff.
+    twist = np.clip((-z - 0.031) / 0.139, 0, 1)
+    twist = twist**2 * (3 - 2 * twist)
+    return grid, radial, z, a, w[..., None], yoke_start, twist
 
 
 def arm(pose, side, sign):
@@ -429,11 +428,17 @@ def arm(pose, side, sign):
     elbow = pose.matrix("elbow." + sign)
     upper = shoulder[:3, :3]
     d = -upper.T @ elbow[:3, 2]
-    grid, radial, wrinkle, weight, yoke_start = pattern(side)
+    grid, radial, z, a, weight, yoke_start, roll = pattern(side)
+    # Advect the material around fixed sampling rings. Twisting the mesh
+    # indices as well would shear triangles at the inside of a tight bend.
+    phase = a - np.deg2rad(pose.axial_twist("foreTwist." + sign)) * roll
+    drift = 0.0016 * np.sin(4 * phase + 11 * z)
+    diagonal = z + 0.011 * np.sin(2 * phase + 0.72) + side * 0.004 * np.sin(phase)
+    wrinkle = np.sin(diagonal * 143 + 0.7) * np.exp(-((z / 0.09) ** 2))
     compression = np.clip(radial @ d / max(0.001, np.hypot(*d[:2])), 0, 1)
     flex = np.sqrt(np.clip((1 + d[2]) / 2, 0, 1))
     depth = 0.0009 + flex * (0.0008 + 0.0027 * compression)
-    flat = grid + radial * (depth * wrinkle)[..., None]
+    flat = grid + radial * (depth * wrinkle + drift)[..., None]
     drape = bend(flat, d, span=0.032, clearance=0.011)
     # Separate the swing of the upper arm from its twist. Distribute
     # the twist over the shoulder seam and curve the sleeve over the joint.
@@ -456,10 +461,29 @@ def trim_rings():
     )
 
 
+def cuff_frame(pose, sign):
+    matrix = pose.matrix("foreTwist." + sign)
+    matrix[:3, 3] = pose.point("elbow." + sign)
+    return matrix
+
+
 @lru_cache(maxsize=1)
 def cuff():
+    # A row of alternating diamonds and knots on the turned fastening.
+    pieces = []
+    for i in range(8):
+        middle = np.pi * i / 4
+        if i % 2:
+            point = (0.049 * np.sin(middle), -0.049 * np.cos(middle), -0.195)
+            pieces.append(ball(point, 0.0026, "f0b251", M.METAL, n=8))
+            continue
+        a = middle + np.array([0, 0.19, 0, -0.19, 0])
+        z = np.array([0.013, 0, -0.013, 0, 0.013]) - 0.195
+        path = xyz(0.0492 * np.sin(a), -0.0492 * np.cos(a), z)
+        pieces.append(tube(path, 0.00133, "eeb869", M.FABRIC, n=7, steps=21))
     return merge(
         [
+            *pieces,
             ball((0, 0, -0.224), (0.043, 0.043, 0.036), CUFF, M.FABRIC, n=24),
             loft(
                 [
@@ -639,7 +663,7 @@ def traveller(acting, t, footprints=None):
             [
                 arm(pose, side, sign),
                 trim_rings().moved(pose.matrix("shoulder" + s)),
-                cuff().moved(pose.matrix("elbow" + s)),
+                cuff().moved(cuff_frame(pose, sign)),
                 hand(pose, sign, footprints),
                 boot().moved(pose.matrix("ankle" + s)),
             ]

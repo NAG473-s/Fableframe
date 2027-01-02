@@ -8,7 +8,7 @@ space. Solvers accept world-space goals.
 """
 
 from dataclasses import dataclass
-from math import atan2, cos, isfinite, radians, sin, sqrt
+from math import atan2, cos, degrees, isfinite, radians, sin, sqrt
 
 import numpy as np
 
@@ -233,6 +233,28 @@ class Pose:
         self.local[b, :3, :3] = second
         self._update(a)
         return self.point(end)
+
+    def axial_twist(self, joint, *, reference=0):
+        """Read the local rotation around +Z after removing the swing.
+
+        Return degrees within half a turn of reference. Choose a reference
+        near the middle of the intended motion to avoid a wrap at +/-180.
+        An exact reversal of Z has no unique twist.
+        """
+        if not isfinite(reference):
+            raise ValueError("Twist reference must be finite")
+        axes = self.local[self.skeleton.index[joint], :3, :3]
+        if np.linalg.det(axes) <= 0 or np.max(abs(axes.T @ axes - np.eye(3))) > 1e-5:
+            raise ValueError("Twist requires a proper rotation")
+        # For a shortest swing S followed by a local Z roll, R = S @ Rz.
+        # The planar skew and trace of R are sin and cos of the roll
+        # multiplied by 1 + Rzz. Tilting the palm alone adds no twist.
+        sine = axes[1, 0] - axes[0, 1]
+        cosine = axes[0, 0] + axes[1, 1]
+        if abs(sine) + abs(cosine) < 1e-8:
+            raise ValueError("A half turn of the limb has no unique twist")
+        angle = degrees(atan2(sine, cosine))
+        return angle + 360 * round((reference - angle) / 360)
 
     def swivel(self, start, middle, end, degrees):
         """Swing an elbow or knee about the line between two fixed joints.

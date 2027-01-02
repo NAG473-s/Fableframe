@@ -8,7 +8,18 @@ from pathlib import Path
 import numpy as np
 
 from examples import firefly as study
-from examples.firefly.costume import CLASP, SATCHEL, arm, boot, coat, hand, palm, ribbon, satchel_frame
+from examples.firefly.costume import (
+    CLASP,
+    SATCHEL,
+    arm,
+    boot,
+    coat,
+    cuff_frame,
+    hand,
+    palm,
+    ribbon,
+    satchel_frame,
+)
 from examples.firefly.firelight import legs, tripod
 from examples.firefly.performance import (
     LANDING,
@@ -311,6 +322,30 @@ class FireflyTests(unittest.TestCase):
         unshaded = hand(p, "L")
         self.assertLess((model.vertices[:, 6:9] - unshaded.vertices[:, 6:9]).min(), -0.18)
         np.testing.assert_array_equal(original, mesh.vertices)
+
+    def test_turning_the_palm_rotates_the_cuff_without_shrinking_the_sleeve(self):
+        angles = []
+        for t in (1.11, 2.9, 3.84, 5.31, 6.256):
+            pose = performance(t).pose
+            hand_frame = pose.matrix("wrist.L")
+            cuff = cuff_frame(pose, "L")
+            elbow = pose.matrix("elbow.L")
+            local = elbow[:3, :3].T @ cuff[:3, :3]
+            angles.append(np.degrees(np.arctan2(local[1, 0], local[0, 0])))
+            self.assertAlmostEqual(angles[-1], 0.53 * pose.axial_twist("wrist.L"), places=4)
+            np.testing.assert_array_equal(cuff[:, 2:], elbow[:, 2:])
+            before = arm(pose, 1, "L").vertices
+            pose.turn("foreTwist.L", (0, 0, 0))
+            np.testing.assert_array_equal(pose.matrix("wrist.L"), hand_frame)
+            after = arm(pose, 1, "L").vertices
+            upper = before[:, 10] > 0.5
+            np.testing.assert_array_equal(before[upper], after[upper])
+            lower = before[:, 10] < 0.08
+            a = (before[lower, :3] - elbow[:3, 3]) @ elbow[:3, :3]
+            b = (after[lower, :3] - elbow[:3, 3]) @ elbow[:3, :3]
+            self.assertGreater(np.linalg.norm(a - b, axis=1).max(), 0.000065 * abs(angles[-1]))
+            self.assertGreater(np.linalg.norm(a[:, :2], axis=1).min(), 0.04)
+        self.assertGreater(max(angles) - min(angles), 67)
 
     def test_sleeve_closes_around_the_arm_and_reaches_the_cuff(self):
         for t in (0.34, 2.85, 4.65, 5.25, 6.58, 7.5):

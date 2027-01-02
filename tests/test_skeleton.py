@@ -142,6 +142,28 @@ class SkeletonTests(unittest.TestCase):
                     p.swivel(*names, -7)
                 np.testing.assert_array_equal(p.world, invalid)
 
+    def test_axial_twist_removes_swing_and_uses_a_reference_turn(self):
+        p = self.body.pose(rot=(49, 28, -63)).turn("elbow.R", (-72, 9, 0))
+        parent = p.matrix("elbow.R")[:3, :3]
+        for direction in ((0, 0, 1), (0.32, 0.46, 0.85), (0.85, 0.2, -0.5)):
+            swing = align((0, 0, 1), direction)
+            for roll in (-157, -23, 0, 119, 181, 350):
+                z = transform(rot=(0, 0, roll))[:3, :3]
+                p.orient("wrist.R", parent @ swing @ z)
+                expected = (roll + 180) % 360 - 180
+                self.assertAlmostEqual(p.axial_twist("wrist.R"), expected, places=4)
+                self.assertAlmostEqual(p.axial_twist("wrist.R", reference=roll), roll, places=4)
+
+    def test_axial_twist_rejects_non_rigid_or_ambiguous_frames(self):
+        p = self.body.pose()
+        for bad in (float("inf"), float("nan")):
+            with self.assertRaises(ValueError):
+                p.axial_twist("wrist.R", reference=bad)
+        for axes in (np.diag([-1, 1, 1]), np.diag([2, 1, 2]), np.diag([-1, 1, -1])):
+            p.orient("wrist.R", axes)
+            with self.assertRaises(ValueError):
+                p.axial_twist("wrist.R")
+
     def test_orientation(self):
         for axes in (basis((0, -1, 0)), align((0, 1, 0), (0, -1, 0)), basis((1, 0, -2))):
             np.testing.assert_allclose(axes @ axes.T, np.eye(3), atol=1e-8)
