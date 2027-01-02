@@ -209,6 +209,38 @@ Render it with `uv run --frozen python -m fableframe orbit renders/orbit.mp4`.
 - For independent shots, declare `SHOT_SOURCES` as one list of additional files per shot, including the first. Use an empty list for a shot with no extra inputs. A file can appear in several lists. For instance, `CUTS = (2.5,)` and `SHOT_SOURCES = (("wide.py",), ("close.py",))` put the frame at 2.5 seconds in the close-up. The [shot plan](examples/test663/scene.py) shows a longer edit. Include every dependency that can change the underlying 3D image. The cache reads declared files and does not infer dependencies from Python imports.
 - The example separates [face animation](examples/test663/brin.py), [character geometry](examples/test663/cast.py), [environment](examples/test663/garden.py), [cards](examples/test663/cards.py) and [titles](examples/test663/titles.py).
 
+## Camera moves
+
+The [camera helpers](fableframe/camera.py) use the same lens and screen axes
+as the native renderer. `orbit` takes the length of the long image side at
+the subject in metres. Holding that length fixed while changing focal length
+creates a dolly zoom. The subject can follow a moving joint.
+
+```python
+from fableframe import CameraTrack, orbit, project, pull_focus
+from fableframe.animation import ease
+
+size = (1080, 1920)
+eyes, letter = (0, 0, 1.65), (0.18, -0.5, 1.42)
+start = orbit(eyes, 1.5, -12, 4, lens=42, screen=(0.44, 0.35), size=size)
+end = orbit(eyes, 0.85, 8, 2, lens=58, screen=(0.38, 0.34), size=size)
+move = CameraTrack((0, start), (2, end))
+
+
+def framing(t):
+    camera = pull_focus(move.at(t), eyes, letter, ease(t, 0.8, 1.7))
+    x, y, depth = project(camera, letter, size)
+    return camera, (x, y, depth)
+```
+
+A camera track interpolates the eye and target with a continuous velocity,
+takes the shortest roll between keys and interpolates lens and aperture on
+a logarithmic scale. A camera with no focus setting follows its target.
+Focus pulls use distance along the optical axis, interpolated in dioptres.
+`project` and `unproject` convert between world positions and triples of
+pixel X, pixel Y and axial depth. Pixel (0, 0) is at the centre of the top
+left pixel. These functions also accept arrays of points.
+
 ## Character animation
 
 The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend it to 194 joints for Brin and 199 for King Mallow. Each actor has a spine, arm and leg twist controls, articulated hands and feet, facial controls and secondary motion for hair and costume pieces.

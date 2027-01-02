@@ -129,6 +129,7 @@ class Take:
             ROOT / f
             for f in (
                 "animation.py",
+                "camera.py",
                 "edit.py",
                 "production.py",
                 "exposure.py",
