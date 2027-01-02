@@ -15,8 +15,12 @@ class RibbonTrack:
     Supply a single guide and acceleration or one per input position.
 
     Solve once per continuous shot. The result can be sampled in any order
-    at arbitrary shutter times. A track models the centreline only. It
-    does not resolve cloth collisions or apply a reaction force to the pin.
+    at arbitrary shutter times. Optional collision spheres have rows
+    (x, y, z, radius), either (bodies, 4) or (samples, bodies, 4). Include
+    clearance for the fabric width in each radius. These constraints act
+    on free particles only, after the two guided points. They approximate
+    contact at the simulation rate and do not resolve self-intersection,
+    sweep between keys or apply reaction forces to the body.
     """
 
     def __init__(
@@ -32,6 +36,7 @@ class RibbonTrack:
         links=20,
         iterations=18,
         settle=1.5,
+        spheres=None,
     ):
         from .renderer import _load
 
@@ -66,7 +71,30 @@ class RibbonTrack:
         axes = np.empty((len(keys), links, 3), dtype=float)
         self.step = length / links
         self.rate = rate
-        status = _load().ribbon_motion(
+        library = _load()
+        solve = library.ribbon_motion
+        contact = ()
+        if spheres is not None:
+            obstacles = np.asarray(spheres, dtype=float)
+            if obstacles.ndim == 2:
+                obstacles = np.broadcast_to(obstacles, (len(p), *obstacles.shape))
+            if (
+                obstacles.ndim != 3
+                or obstacles.shape[0] != len(p)
+                or not 1 <= obstacles.shape[1] < 2**31
+                or obstacles.shape[2] != 4
+                or not np.isfinite(obstacles).all()
+                or np.any(obstacles[..., 3] <= 0)
+            ):
+                raise ValueError(
+                    "Expected one or more finite (x, y, z, radius) spheres per key with positive radii"
+                )
+            bodies = np.empty((len(keys), *obstacles.shape[1:]), dtype=float)
+            bodies[warm:] = obstacles
+            bodies[:warm] = obstacles[0]
+            solve = library.ribbon_contact
+            contact = (bodies.ctypes.data, bodies.shape[1])
+        status = solve(
             keys.ctypes.data,
             len(keys),
             links,
@@ -76,6 +104,7 @@ class RibbonTrack:
             bend,
             iterations,
             axes.ctypes.data,
+            *contact,
         )
         if status:
             raise RuntimeError("Cannot solve ribbon motion")

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <vector>
 
 // A pinned centreline with inextensible segments. The animation clock may
@@ -22,8 +23,25 @@ struct D {
 inline D read(const double *p) { return {p[0], p[1], p[2]}; }
 inline D blend(D a, D b, double f) { return a + (b - a) * f; }
 
+// Project free particles out of the body's moving collision proxies.
+// The first two particles stay fixed by the knot even in a tight collar.
+inline void contact(D &p, D prior, D guide, const double *spheres, int count) {
+    for (int i = 0; i < count; ++i, spheres += 4) {
+        const D centre = read(spheres);
+        const double radius = spheres[3];
+        const D delta = p - centre;
+        const double d2 = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+        if (d2 < radius * radius) {
+            const D outward = d2 > 1e-28 ? delta * (1 / std::sqrt(d2))
+                                         : (prior - centre).direction(guide);
+            p = centre + outward * radius;
+        }
+    }
+}
+
 inline void solve(const double *keys, int count, int links, double step, double interval,
-                  double drag, double bend, int iterations, double *out) {
+                  double drag, double bend, int iterations, double *out,
+                  const double *spheres = nullptr, int bodies = 0) {
     std::vector<D> p(links + 1), prev(links + 1), next(links + 1);
     D root = read(keys), guide = read(keys + 3);
     const double retain = std::exp(-drag * interval);
@@ -65,7 +83,12 @@ inline void solve(const double *keys, int count, int links, double step, double 
                     p[i + 1] = p[i + 1] - delta * .5;
                 }
             }
+            if (bodies)
+                for (int i = 2; i <= links; ++i)
+                    contact(p[i], prev[i], guide, spheres, bodies);
         }
+        if (bodies)
+            spheres += 4 * static_cast<std::size_t>(bodies);
         // Reconstruct from unit tangents, removing the residual stretch
         // without feeding that correction into the Verlet velocity.
         for (int i = 1; i <= links; ++i) {

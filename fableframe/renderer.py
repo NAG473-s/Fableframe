@@ -107,6 +107,8 @@ def _load():
         c_void_p,
     ]
     compiled.ribbon_motion.restype = c_int
+    compiled.ribbon_contact.argtypes = [*compiled.ribbon_motion.argtypes, c_void_p, c_int]
+    compiled.ribbon_contact.restype = c_int
     finish = compiled.develop_film
     finish.argtypes = [c_void_p, c_void_p, c_int]
     finish.restype = None

@@ -280,3 +280,15 @@ extern "C" int ribbon_motion(const double *keys, int count, int links, double st
         return -1;
     }
 }
+
+extern "C" int ribbon_contact(const double *keys, int count, int links, double step,
+                              double interval, double drag, double bend, int iterations,
+                              double *out, const double *spheres, int bodies) {
+    try {
+        drape::solve(keys, count, links, step, interval, drag, bend, iterations, out,
+                     spheres, bodies);
+        return 0;
+    } catch (const std::exception &) {
+        return -1;
+    }
+}

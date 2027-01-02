@@ -512,6 +512,14 @@ constant even when the directions change. Set `settle=0` for a straight
 initial pose. The track describes a centreline. Shape the fabric around
 it and check clearance against other objects in the shot.
 
+Pass `spheres=[(x, y, z, radius), ...]` to keep free particles away from
+a body. For moving shoulders, sample one set per knot position, giving
+an array of shape `(samples, bodies, 4)`. Use the same coordinates as the
+knot. Pad each radius for fabric width and solver error. The two points
+at the knot remain fixed. These contacts are discrete and approximate.
+Check the finished strips against the actual costume, especially during
+fast turns and where two loose ends can cross.
+
 ### Walking with planted feet
 
 ```python

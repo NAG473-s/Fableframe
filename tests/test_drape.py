@@ -70,6 +70,60 @@ class RibbonTests(unittest.TestCase):
         single = RibbonTrack([[0, 0, 0]], (0, 2, 0), **params, links=1)
         np.testing.assert_array_equal(single.at(0.001), [[0, 0, 0], [0, 0.25, 0]])
 
+    def test_spheres_preserve_length_and_keep_the_chain_off_a_moving_shoulder(self):
+        times = np.arange(241) / 120
+        pins = np.zeros((len(times), 3))
+        static = np.array([[0.15, 0, -0.268, 0.163], [-0.215, 0, -0.49, 0.136]])
+        moving = np.tile(static, (len(times), 1, 1))
+        moving[:, 0, 0] = 0.23 - 0.13 * np.sin(1.7 * times) ** 2
+
+        def motion(spheres):
+            return RibbonTrack(
+                pins,
+                (1, 0, 0),
+                rate=120,
+                length=0.635,
+                drag=4,
+                bend=0.38,
+                links=22,
+                spheres=spheres,
+            )
+
+        def gap(track):
+            paths = np.array([track.at(t) for t in times])
+            np.testing.assert_allclose(
+                np.linalg.norm(np.diff(paths, axis=1), axis=-1), 0.635 / 22, atol=1e-14, rtol=0
+            )
+            distances = np.linalg.norm(paths[:, 2:, None, :] - moving[:, None, :, :3], axis=-1)
+            return (distances - moving[:, None, :, 3]).min()
+
+        self.assertLess(gap(motion(None)), -0.1)
+        guided = motion(moving)
+        before = guided.at(1.381)
+        # Allow 5 mm of the proxy's padding for iterative constraint error.
+        self.assertGreater(gap(guided), -0.005)
+        np.testing.assert_array_equal(before, guided.at(1.381))
+        plain = motion(static)
+        repeated = motion(np.tile(static, (len(times), 1, 1)))
+        for t in (0, 0.137, 1.0, 2):
+            np.testing.assert_array_equal(plain.at(t), repeated.at(t))
+        self.assertGreater(np.linalg.norm(plain.at(1)[-1] - guided.at(1)[-1]), 0.064)
+
+    def test_centre_hit_and_fixed_guide(self):
+        # The free particle starts exactly at the sphere centre.
+        track = RibbonTrack(
+            [[0, 0, 0]],
+            (1, 0, 0),
+            rate=60,
+            links=3,
+            length=0.75,
+            settle=0,
+            acceleration=(0, 0, 0),
+            spheres=[[0.5, 0, 0, 0.08]],
+        )
+        self.assertTrue(np.all(np.isfinite(track.at(0))))
+        np.testing.assert_array_equal(track.at(0)[:2], [[0, 0, 0], [0.25, 0, 0]])
+
     def test_invalid_inputs(self):
         args = {"rate": 60, "length": 0.71, "guide": (0, 1, 0), "origins": np.zeros((10, 3))}
         for patch in (
@@ -90,6 +144,14 @@ class RibbonTests(unittest.TestCase):
             {"origins": [(1, inf, 3)]},
             {"acceleration": (0, 1)},
             {"acceleration": (1, 0, inf)},
+            {"spheres": (0, 0, 0, 1)},
+            {"spheres": [[0, 0, 0, -1]]},
+            {"spheres": [[0, 0, 0, 0]]},
+            {"spheres": [[0, nan, 0, 0.1]]},
+            {"spheres": [[0, 1, 0, inf]]},
+            {"spheres": np.ones((3, 5))},
+            {"spheres": np.ones((9, 2, 4))},
+            {"spheres": np.ones((10, 0, 4))},
         ):
             with self.subTest(patch=patch), self.assertRaises(ValueError):
                 RibbonTrack(**(args | patch))
