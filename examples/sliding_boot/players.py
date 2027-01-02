@@ -30,6 +30,7 @@ class Knight:
     actor: Actor
     expression: Expression
     second: bool
+    pupil: float = 0.085
 
     @property
     def pose(self):
@@ -107,7 +108,7 @@ def fit_pose(source, second):
     return Actor(p, body, source.action, guides["R"], guides["L"])
 
 
-def player(source, second, *, expression=None, target=None):
+def player(source, second, *, expression=None, target=None, pupil=0.085):
     """Fit an existing action. An optional partner target is in actor space."""
     if source.king:
         raise ValueError("A knight needs a human performance")
@@ -130,7 +131,7 @@ def player(source, second, *, expression=None, target=None):
         )
     if target is not None:
         expression.apply(actor.pose, target)
-    return Knight(actor, expression, second)
+    return Knight(actor, expression, second, pupil)
 
 
 def likeness(points, second):
@@ -210,7 +211,7 @@ def portrait(knight, *, batched=True):
                 lid,
                 brow,
                 e.smile,
-                0.085,
+                knight.pupil,
                 furrow=e.furrow,
                 squint=e.squint,
                 bias=0.63 if second else -0.83,

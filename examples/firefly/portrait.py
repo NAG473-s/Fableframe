@@ -280,6 +280,17 @@ def eye_patch(points, pigment, material, uv, normals, left, right):
     return mesh
 
 
+def pupil_uv(uv, radial, constriction):
+    """Move iris pigment toward the pupil while keeping the limbal ring fixed.
+
+    Only remap pigment coordinates, after generating the cornea's normals.
+    The gain is bounded so that its radial derivative never reverses the iris.
+    """
+    if not -0.33 <= constriction <= 0.4:
+        raise ValueError("Pupil gain must be in [-0.33, 0.4]")
+    return uv * (1 + constriction * (1 - smooth((radial - 0.49) / 0.46)))[..., None]
+
+
 def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squint=0, bias=0):
     """Wrap the two lid rolls around a convex cornea. Meet at the same margin."""
     x0, x1 = (176, 258) if side > 0 else (62, 144)
@@ -336,7 +347,7 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squ
         slope = (0.798 + 0.114 * radial**2)[..., None] * uv
         normals = normalize(xyz(slope[..., 0], -1, slope[..., 1]) @ axes.T)
         # Tighten the pupil with a soft transition inside the limbal ring.
-        uv = uv * (1 + constriction * (1 - smooth((radial - 0.49) / 0.46)))[..., None]
+        uv = pupil_uv(uv, radial, constriction)
         result.append(eye_patch(xyz(xx, yy, zz), "388a7b", M.CORNEA, uv, normals, side > 0, side < 0))
         result.append(corner)
 

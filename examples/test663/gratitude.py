@@ -9,11 +9,28 @@ import numpy as np
 from examples.sparring.acting import eyes
 from examples.sparring.grip import grip
 from fableframe import GazeTrack, Mouth, VisemeTrack, aim_eyes, fingers, pull_focus
-from fableframe.animation import blink, curve, ease
+from fableframe.animation import SpringTrack, blink, curve, ease
 from fableframe.skeleton import basis
 
 from .reward import reward
 
+# The approach, flash, glow and decay are on the spell's story clock.
+# Hold the initial radius through impact at 13.634. The response follows.
+PUPIL = SpringTrack(
+    (13.25, 0),
+    (13.78, 0),
+    (13.91, 0.341),
+    (14.13, 0.264),
+    (14.73, 0.287),
+    (15.38, 0.212),
+    (16.32, 0.014),
+    (16.86, 0),
+    (17.46, -0.048),
+    (18.28, -0.071),
+    (19.76, 0),
+    frequency=2.76,
+    damping=1,
+)
 REPLY = VisemeTrack(
     (16.486, Mouth(0.128)),
     (16.717, Mouth(0.025, 0.01, 0.094, 0.72)),

@@ -200,6 +200,42 @@ class EncoreTests(unittest.TestCase):
                 check(skin, skin.faces)
                 np.testing.assert_array_equal(skin.vertices[-len(rim.u) :, :3], rim.points)
 
+    def test_pigment_tracks_the_flash_without_moving_the_cornea(self):
+        # Brin sees a second flash at 13 s. Check recovery before the next stimulus.
+        for take, t, recovered in (
+            (closeups.PUPIL, 10.191, 12.52),
+            (gratitude.PUPIL, 13.634, 16.8),
+        ):
+            self.assertEqual(take.at(t + 0.1), take.at(t))
+            self.assertGreater(take.at(t + 0.43) - take.at(t), 0.086)
+            self.assertLessEqual(take.at(recovered), take.at(t) + 0.01)
+        self.assertGreater(closeups.PUPIL.at(13.35) - closeups.PUPIL.at(12.52), 0.16)
+        self.assertAlmostEqual(closeups.take(10.61)[0].pupil, closeups.PUPIL.at(10.61))
+        for t in (13.96, 14.61, 15.38, 16.75, 18.291):
+            rig = FacePose(gratitude.thanks(t)[0])
+            for side, rim in zip((-1, 1), portrait()[1:3], strict=True):
+                baseline = eye(rig, side, rim)[0].vertices
+                changed = eye(rig, side, rim, pupil=gratitude.PUPIL.at(t))[0].vertices
+                np.testing.assert_array_equal(changed[:, :9], baseline[:, :9])
+                r0 = np.linalg.norm(baseline[:, 9:11], axis=1)
+                r1 = np.linalg.norm(changed[:, 9:11], axis=1)
+                np.testing.assert_array_equal(r0[r0 > 0.96], r1[r0 > 0.96])
+                if t == 14.61:
+                    self.assertLess((r1 < 0.54).sum(), 0.83 * (r0 < 0.54).sum())
+                if t == 18.291:
+                    self.assertGreater((r1 < 0.54).sum(), (r0 < 0.54).sum())
+
+    def test_pupil_extremes_preserve_iris_order(self):
+        radial = np.linspace(0, 1.3, 8193)
+        uv = np.column_stack([radial, np.zeros_like(radial)])
+        for k in (-0.33, -0.141, 0, 0.136, 0.37, 0.4):
+            altered = face.pupil_uv(uv, radial, k)
+            self.assertGreater(np.diff(altered[:, 0]).min(), 0)
+            np.testing.assert_array_equal(altered[radial >= 0.95], uv[radial >= 0.95])
+        for k in (-0.34, 0.41, np.nan):
+            with self.assertRaises(ValueError):
+                face.pupil_uv(uv, radial, k)
+
     def test_no_hammer_flip_on_the_downstroke(self):
         hammer = weapons()[2]
         before = None

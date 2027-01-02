@@ -10,7 +10,7 @@ from examples.sparring.grip import grip
 from examples.sparring.king import practice_hammer
 from examples.sparring.performance import MAUL_FACE, SHIELD_FACE
 from fableframe import Camera, Expression, GazeTrack, Mouth, VisemeTrack, pull_focus, unproject
-from fableframe.animation import blink, curve, ease
+from fableframe.animation import SpringTrack, blink, curve, ease
 from fableframe.geometry import transform
 
 from . import fx
@@ -245,6 +245,34 @@ TRACK = GazeTrack(
 )
 
 
+# A sudden light changes both eyes after a short neural delay. Let the
+# pupils reopen more slowly as the sparks and the card glow fade.
+PUPIL = SpringTrack(
+    (-1.5, 0.085),
+    (-1.12, 0.085),
+    (-1.03, 0.257),
+    (-0.61, 0.111),
+    (0, 0.085),
+    (10.35, 0.085),
+    (10.47, 0.243),
+    (10.96, 0.123),
+    (11.51, 0.085),
+    (11.98, 0.042),
+    (13.05, 0.042),
+    (13.23, 0.306),
+    (13.75, 0.194),
+    (15.16, 0.156),
+    (16.71, 0.085),
+    (19.92, 0.085),
+    (20.487, 0.033),
+    (21.12, 0.046),
+    (21.71, 0.103),
+    (22.61, 0.085),
+    frequency=2.49,
+    damping=1,
+)
+
+
 def impact(t):
     return -1.282 if t < 0 else 10.191
 
@@ -350,7 +378,7 @@ def equip(knight, t):
 def take(t):
     play = teaser if t < 0 else opening if t < 9.5 else choice if t < 19 else reaction
     source, cam = play(t)
-    knight = player(source, False, expression=expression(t))
+    knight = player(source, False, expression=expression(t), pupil=PUPIL.at(t))
     equip(knight, t)
     cam = shot(t, knight, cam)
     knight.expression.apply(knight.pose, focus(t, knight, cam))

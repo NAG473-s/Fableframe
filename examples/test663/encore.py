@@ -17,6 +17,7 @@ from . import AUDIO, CUTS, DURATION, FPS, SIZE, composite, fx, scene_time, story
 from .closeups import block, impact, take
 from .duel import arena_camera
 from .garden import courtyard
+from .gratitude import PUPIL as KING_PUPIL
 from .gratitude import thanks
 from .grove import foliage
 
@@ -159,7 +160,7 @@ def scene(t):
     if 13.25 <= t < 478 / 24:
         king, cam, heal = thanks(t)
         lights = dialogue(king.pose.point("head", (0, -0.625, 0)), True, heal)
-        cast = royal(king)
+        cast = royal(king, pupil=KING_PUPIL.at(t))
         pieces, lights = fx.spell(king, cam, lights, t)
     else:
         knight, cam = take(t)

@@ -5,6 +5,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from examples.firefly.portrait import pupil_uv
 from examples.test663.actors import KING
 from examples.test663.cast import facial_skin, regalia
 from examples.test663.faces import portrait, sculpt
@@ -30,7 +31,7 @@ def practice_hammer():
     return hammer.deformed(shape, mask=hammer.vertices[:, 2] < -0.132)
 
 
-def eye(rig, side, rim):
+def eye(rig, side, rim, *, pupil=0):
     """Match corresponding upper and lower lid points, even mid-blink."""
     axes = rig.axes("eye", side)
     gaze = -axes[:, 1]
@@ -77,6 +78,7 @@ def eye(rig, side, rim):
         r2 = np.sum(uv**2, axis=-1)
         slope = uv * (0.839 + 0.091 * r2)[..., None]
         normals = normalize(xyz(slope[..., 0], -1, slope[..., 1]) @ axes.T)
+        uv = pupil_uv(uv, np.sqrt(r2), pupil)
         cap = surface(xyz(xx, yy, zz), "cb6614", M.CORNEA, uv=uv, normals=normals)
         columns = np.arange(len(cap.faces)) % (2 * middle)
         cap.faces = cap.faces[(columns != 0) & (columns != 2 * middle - 1)]
@@ -134,12 +136,12 @@ def eye(rig, side, rim):
     return parts
 
 
-def expression(actor):
+def expression(actor, *, pupil=0):
     rig = FacePose(actor)
     skull, left, right, lips = portrait()
     parts = [skull, *mouth(rig, lips, sculpt)]
     for side, rim in [(-1, left), (1, right)]:
-        parts += eye(rig, side, rim)
+        parts += eye(rig, side, rim, pupil=pupil)
         parts += brow(side, rig, sculpt)
     mask = merge(parts)
     head = facial_skin(actor, mask)
@@ -161,7 +163,7 @@ def expression(actor):
     return head
 
 
-def royal(actor):
+def royal(actor, *, pupil=0):
     horns, ears, crown = regalia()
     p = actor.pose
     bind = transform(KING.bind[KING.index["head"]], scale=actor.body.head_radius)
@@ -174,6 +176,6 @@ def royal(actor):
             ears["L"].deform(p),
             crown.moved(p.deform_matrix("crown") @ bind),
             *(chunk.deform(p) for chunk in beard()),
-            expression(actor),
+            expression(actor, pupil=pupil),
         ]
     )

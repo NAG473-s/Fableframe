@@ -87,6 +87,9 @@ unchanged.
 [Brin](examples/test663/closeups.py) looks up from the Heal button in the
 teaser. During the reveal, the letters move with the card. The eyes follow
 the changing position of the word “Enemy” before looking back at Mallow.
+The two actors’ pupils narrow a fraction of a second after each flash
+and widen as the glow fades. Only the iris pigment moves, keeping the
+reflections on the cornea and the outer rim of the iris steady.
 [Mallow](examples/test663/gratitude.py) checks the source of the spell,
 meets the viewer’s gaze and waves from the shoulder. The jaw, lips and
 tongue follow speech cues timed to the two recorded voices. The duel uses
