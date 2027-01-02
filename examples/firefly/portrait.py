@@ -15,6 +15,7 @@ SKIN = "ca7953"
 RADIUS = 0.14
 EYES = 0.341
 BROW = "441f24"
+LONGITUDE = np.interp(np.arange(321), [0, 44, 276, 320], [-np.pi, -0.98, 0.98, np.pi])
 BAND_HEIGHT = 0.162
 GROOM_SCALE = (0.883, 0.969, 0.953)
 
@@ -86,7 +87,7 @@ def tint(x, z):
 
 def sculpt(smile=0, drop=0):
     # Place extra vertices only in the face chart.
-    a = np.interp(np.arange(321), [0, 44, 276, 320], [-np.pi, -0.98, 0.98, np.pi])[None]
+    a = LONGITUDE[None]
     latitude = np.interp(np.arange(193), [0, 42, 128, 192], [-np.pi / 2, -0.55, 0.078, np.pi / 2])[
         :, None
     ]
@@ -749,11 +750,75 @@ def sway(t):
     return Mesh(v, model.faces)
 
 
+def throat(skin, pose):
+    # Reuse the lower latitude rings for the underside of the jaw and
+    # the neck. Each ring is sewn to its neighbour in the same skin grid.
+    # Work in head space so the upper rim includes the animated jaw drop.
+    grid = skin.vertices.reshape(193, 321, 12)
+    start = 27
+    angle = LONGITUDE
+    # Lift the back of the seam to the occiput. Keep all loops in the
+    # facial chart in place for the lips and eyes.
+    rows = np.arange(start, 65)[:, None]
+    shift = smooth((0.55 - np.cos(angle)) / 1.53) * 13.41
+    target = rows + smooth((65 - rows) / (65 - start)) * shift
+    ix = target.astype(int)
+    cols = np.flatnonzero(shift > 0)
+    ix = ix[:, cols]
+    moved = mix(grid[ix, cols, :9], grid[ix + 1, cols, :9], target[:, cols] - ix)
+    moved[..., 3:6] = normalize(moved[..., 3:6])
+    grid[start:65, cols, :9] = moved
+    rim = grid[start, :, :3].astype(float)
+    head = pose.matrix("head")
+    neck = pose.matrix("chest")
+    neck[:3, 3] = pose.point("neck")
+    frame = head[:3, :3].T @ neck[:3, :3]
+    origin = (neck[:3, 3] - head[:3, 3]) @ head[:3, :3] / RADIUS
+    # The chin faces forward of the throat. Reparameterize each meridian
+    # so the back of the jaw can open wider as it runs into the nape.
+    a = angle - 0.183 * np.sin(angle)
+    s, c = np.sin(a), np.cos(a)
+    up = np.linspace(0, 1, start + 1)[:, None]
+    front = np.maximum(0, np.cos(angle)) ** 1.11
+    back = smooth(-np.cos(angle))
+    # Keep the lowest rings below the collar. Use the actual neck frame
+    # for the broad base and the head frame for the tangent of the jaw.
+    base = xyz(0.082 * s, -0.067 * c - 0.01, -0.089)
+    column = xyz(0.052 * s, -0.054 * c + 0.004, -0.025)
+    base = base @ frame.T / RADIUS + origin
+    column = column @ frame.T / RADIUS + origin
+    tangent = normalize(rim - grid[start + 1, :, :3])
+    jaw = rim + tangent * (0.171 + front * 0.139 - back * 0.091)[:, None]
+    # Guide the submental curve inward before it turns down into the neck.
+    under = rim + xyz(
+        -0.113 * s, 0.124 + 0.21 * front - 0.192 * back, -0.091 - 0.184 * front + 0.027 * back
+    )
+    arch = column + (0.593 - 0.157 * front - 0.405 * back)[:, None] * frame[:, 2]
+    arch += xyz(-0.044 * s, 0.047 * c, 0.027 * front)
+    under = mix(under, 0.532 * arch + 0.468 * jaw, back * 0.882)
+    # A quintic Bézier patch from the collar to the deformed chin.
+    stations = np.stack((base, column, arch, under, jaw, rim))
+    k = np.arange(6)
+    weights = np.array([1, 5, 10, 10, 5, 1]) * up**k * (1 - up) ** (5 - k)
+    p = (weights @ stations.reshape(6, -1)).reshape(len(up), len(a), 3)
+    # A shallow pair of cords connects the collar to the jaw under the ear.
+    cord = np.exp(-(((np.abs(a) - 0.632 - up * 1.811) / 0.183) ** 2))
+    fullness = (0.012 * cord + 0.004 * np.exp(-((a / 0.35) ** 2))) * np.sin(np.pi * up) ** 2
+    p += (xyz(s, -c, 0) @ frame.T) * fullness[..., None]
+    gradient = mix(rgb("a95c45"), rgb("cc7654"), smooth(up / 0.43))
+    shade = 1 - (0.274 * front + 0.125) * np.exp(-(((up - 0.581) / 0.183) ** 2))
+    dye = mix(gradient * shade[..., None], grid[start, :, 6:9], smooth((up - 0.50) / 0.49))
+    skin_patch = surface(p, dye, M.SKIN, closed=True).vertices.reshape(*p.shape[:2], 12)
+    skin_patch[-1, :, 3:6] = normalize(skin_patch[-1, :, 3:6] + grid[start, :, 3:6])
+    grid[: start + 1, :, :9] = skin_patch[:, :, :9]
+
+
 def portrait(pose, expression, t, constriction=0):
     head = pose.matrix("head")
     skin = shapes().deform(
         smile=max(0, expression.smile), open=expression.mouth.opening * (1 - expression.mouth.seal)
     )
+    throat(skin, pose)
     parts = [
         skin,
         details(),

@@ -647,14 +647,6 @@ def traveller(acting, t, footprints=None):
         coat().deform(pose),
         satchel().moved(satchel_frame(pose)),
         scarf(t, pose),
-        tube(
-            [pose.point("chest"), pose.point("neck"), pose.point("head")],
-            [0.086, 0.055, 0.064],
-            SKIN,
-            M.SKIN,
-            n=25,
-            steps=15,
-        ),
         ball((0, 0, -0.029), (0.139, 0.087, 0.114), PANTS, M.FABRIC, n=28).moved(pelvis),
     ]
     for side, sign in SIDES:

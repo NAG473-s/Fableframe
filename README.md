@@ -67,8 +67,9 @@ shot 4 for the shift in focus from the insect to her eyes.
 - [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
   Curved corneas sit under articulated lids. The outer lid and lip rings
   share their positions and normals with the moving face. A dental arch,
-  tongue and recessed mouth become visible as the jaw opens. The last
-  camera rises with the firefly to keep Mira's expression in view.
+  tongue and recessed mouth become visible as the jaw opens. A continuous
+  neck surface joins the jaw to the collar as the last camera rises with
+  the firefly.
   [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
   shoulder girdle and hips. Each sleeve bends as a single piece, gathering
   on the inside of the elbow. Individual finger cues ripple through the hand

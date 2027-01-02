@@ -43,6 +43,7 @@ from examples.firefly.portrait import (
     pendant_frame,
     shapes,
     sway,
+    throat,
 )
 from fableframe import FrameRange, Material, SurfacePin, project, render
 from fableframe.geometry import transform
@@ -160,6 +161,29 @@ class FireflyTests(unittest.TestCase):
             pixels = project(camera, fingers, study.SIZE)[:, :2]
             for pt in project(camera, points, study.SIZE)[:, :2]:
                 self.assertGreater(np.linalg.norm(pixels - pt, axis=1).min(), 20, (frame, pt))
+
+    def test_jaw_and_neck_share_skin_through_the_steep_upward_glance(self):
+        for t in (0.28, 1.74, 3.2, 4.31, 5.19, 5.76, 6.24, 6.92, 7.35, 7.5):
+            actor = performance(t)
+            p = actor.pose
+            face = actor.face
+            skin = shapes().deform(smile=max(0, face.smile), open=face.mouth.opening)
+            grid = skin.vertices.reshape(193, 321, 12)
+            lip = grid[28:64, 74:247].copy()
+            throat(skin, p)
+            np.testing.assert_array_equal(grid[28:64, 74:247], lip)
+            np.testing.assert_allclose(grid[:65, 0, :9], grid[:65, -1, :9], atol=1e-6)
+            # Follow the lower rim in neck space as the head turns.
+            m = p.matrix("head")
+            base = grid[0, :, :3] * RADIUS @ m[:3, :3].T + m[:3, 3]
+            local = (base - p.point("neck")) @ p.matrix("chest")[:3, :3]
+            np.testing.assert_allclose(local[:, 2], -0.089, atol=1e-6)
+            # Check every lower triangle, including the nape in a deep bend.
+            v = skin.vertices[skin.faces[: 64 * 320 * 2], :6]
+            a, b, c = v[:, :, :3].transpose(1, 0, 2)
+            normal = np.cross(b - a, c - a)
+            self.assertGreater(np.linalg.norm(normal, axis=1).min(), 1e-6, t)
+            self.assertGreater((normal[:, None, :] * v[:, :, 3:6]).sum(axis=2).min(), 0, t)
 
     def test_landing_and_takeoff_have_different_reactions(self):
         self.assertLess(abs(respiration(4.52) - respiration(4.28)), 0.04)
