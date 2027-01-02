@@ -425,6 +425,28 @@ deletes the function and role and checks for their absence on normal exit
 and handled failures. If the machine loses power or connectivity, verify
 cleanup of the exact temporary name printed before launch.
 
+## Check a soundtrack
+
+The [peak meter](fableframe/media/peaks.py) checks 48 kHz, 16-bit mono or
+stereo PCM WAV files without changing them. It reports the largest stored
+sample in dBFS and estimates the peak between samples in dBTP by interpolating
+at four times the original rate. A bright metallic hit can overload a player
+even when every stored sample has headroom.
+
+```sh
+uv run --frozen python -m fableframe.media.peaks examples/dullahan/soundtrack.wav
+
+# To protect a new mix, choose a fresh WAV destination.
+uv run --frozen python -m fableframe.media.peaks renders/mix.wav \
+    --output renders/mix-protected.wav --ceiling -2.1
+```
+
+With `--output` the limiter applies the same gain to both channels and
+keeps the original timing. Quiet sections outside the gain envelope stay
+unchanged. It measures the rounded copy again before saving and refuses
+to overwrite an existing file. Set the scene's `AUDIO` to the new path
+to use it. A lossy encode can raise peaks, so check the decoded result too.
+
 ## Movie export
 
 The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. The same encoder writes the renderer’s RGB plate cache. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.

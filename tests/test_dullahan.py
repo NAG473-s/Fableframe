@@ -26,6 +26,7 @@ from examples.dullahan import (
 from fableframe import Mouth, render
 from fableframe.camera import project
 from fableframe.lambda_frames import package, worker
+from fableframe.media.peaks import measure
 from fableframe.production import Production, Take
 
 
@@ -172,6 +173,7 @@ class DullahanTests(unittest.TestCase):
                 self.assertEqual(len(part), 96000)
                 self.assertLess(max(abs(part.min()), abs(part.max())), 32767)
                 self.assertGreater(np.ptp(part), 128)
+        self.assertLessEqual(measure(film.AUDIO).true_db, -2.0)
 
     def test_smoke_render_and_fade(self):
         scene = film.scene(64.21)
