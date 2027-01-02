@@ -243,6 +243,34 @@ def _vertices(p, color, mat, uv, normals, closed):
     return v.reshape(-1, 12)
 
 
+def fair_corners(x, z, s, vertical):
+    """Ease the corners of a horizontal inset where radial lines would cross.
+
+    The first row is the inner contour. Walk it counterclockwise in XZ
+    and repeat its first point at the end. Rows advance outwards by s
+    (a column from zero to one). vertical is the sine of the perimeter
+    angle, zero at the corners, positive above. Return new heights only.
+    """
+    dx = x[-1, :-1] - x[0, :-1]
+    dz = z[-1, :-1] - z[0, :-1]
+    tx, tz = np.diff(x[0]), np.diff(z[0])
+    cross = dx * tz - dz * tx
+    # Sine of the angle between a ray and the next edge. Ease into
+    # the correction before that edge becomes parallel to the ray.
+    scale = np.hypot(cross, dx * tx + dz * tz)
+    sine = cross / np.maximum(scale, np.finfo(float).tiny)
+    weight = np.clip((0.16 - sine.min()) / 0.32, 0, 1)
+    if not weight:
+        return z
+
+    # Bias the starting tangent towards an ellipse. Keep both contours,
+    # the outer derivative and the top and bottom of the inset fixed.
+    target = 0.5 * np.ptp(z[-1]) * vertical
+    offset = (target - (z[-1] - z[0])) * (1 - vertical**2) ** 2
+    strength = 0.5 * weight**2 * (3 - 2 * weight)
+    return z + strength * s * (1 - s) ** 2 * offset
+
+
 def xyz(x, y, z):
     return np.stack(np.broadcast_arrays(x, y, z), axis=-1)
 

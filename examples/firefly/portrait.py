@@ -7,7 +7,18 @@ import numpy as np
 
 from fableframe import BlendShapes, Mesh, SpringTrack, merge
 from fableframe.geometry import Material as M
-from fableframe.geometry import ball, gem, hoop, normalize, rgb, surface, transform, tube, xyz
+from fableframe.geometry import (
+    ball,
+    fair_corners,
+    gem,
+    hoop,
+    normalize,
+    rgb,
+    surface,
+    transform,
+    tube,
+    xyz,
+)
 from fableframe.groom import fibers, lock
 from fableframe.skeleton import align
 
@@ -397,10 +408,13 @@ def fill_pole(mesh, count):
     mesh.vertices[:count, 3:6] = normalize(np.mean(around, axis=0))
 
 
-def seam(rim, inner, dye, smile, opening):
+def seam(rim, inner, dye, smile, opening, *, vertical=None):
     """Fit the last ring of the patch to the moving face, including normals."""
     s = np.linspace(0, 1, 21)[:, None]
     x, y, z = (inner + (rim[:, :3] - inner) * s[..., None]).transpose(2, 0, 1)
+
+    if vertical is not None:
+        z = fair_corners(x, z, s, vertical)
 
     # Reconstruct the rest height of the jaw. Sculpting lowers the
     # chin when the mouth opens. Evaluating the cheek on the lowered
@@ -510,7 +524,7 @@ def mouth(skin, expression):
     for i in (0, int(np.argmin(u))):
         j = i + len(u)
         rolls.faces[2 * i : 2 * i + 2] = ((i, i + 1, j + 1), (i, j + 1, j))
-    cheeks = seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening)
+    cheeks = seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening, vertical=v)
     join_skin(rolls, cheeks, v, t, 0.64, 0.29)
     parts = [rolls, cheeks]
 

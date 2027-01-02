@@ -110,7 +110,14 @@ def eye(rig, side, rim):
     inverse = np.r_[inverse, inverse[0]]
     lid = surface(xyz(px, py, pz), color, M.SKIN, closed=True)
     lid.vertices[:, 3:6] *= -1
-    bridge = rim.close(x1[inverse], z1[inverse], -y1[inverse], color[-1, inverse], sculpt)
+    bridge = rim.close(
+        x1[inverse],
+        z1[inverse],
+        -y1[inverse],
+        color[-1, inverse],
+        sculpt,
+        vertical=-np.sin(theta[inverse]),
+    )
     border = bridge.vertices[:n]
     edge = lid.vertices[-n - 1 : -1]
     normals = normalize(edge[:, 3:6] + border[order[:-1], 3:6])

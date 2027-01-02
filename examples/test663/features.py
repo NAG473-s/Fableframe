@@ -8,7 +8,7 @@ from math import atan2, degrees
 import numpy as np
 
 from fableframe.geometry import Material as M
-from fableframe.geometry import rgb, surface, tube, tubes, xyz
+from fableframe.geometry import fair_corners, rgb, surface, tube, tubes, xyz
 
 
 def bump(x, z, cx, cz, width, height):
@@ -57,7 +57,7 @@ class Rim:
     u: np.ndarray
     v: np.ndarray
 
-    def close(self, x, z, depth, color, sculpt, amount=None):
+    def close(self, x, z, depth, color, sculpt, amount=None, *, vertical=None):
         """Ease into the skull and share its exact boundary normals."""
         if amount is None:
             amount = np.linspace(0, 1, 13)[:, None]
@@ -65,6 +65,8 @@ class Rim:
         ex, ey, ez = self.points.T
         xx = x + (ex - x) * s
         zz = z + (ez - z) * s
+        if vertical is not None:
+            zz = fair_corners(xx, zz, s, vertical)
         base = sculpt(xx, zz)
         yy = base + (depth - base[0]) * (1 - ramp(0, 1, s))
         yy[-1] = -ey

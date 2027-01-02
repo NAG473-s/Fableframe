@@ -7,10 +7,13 @@ import wave
 import numpy as np
 
 from examples import sparring, test663
+from examples.firefly import portrait as face
 from examples.sliding_boot.boots import base
 from examples.sparring.check import weapons
+from examples.sparring.king import eye
 from examples.test663 import closeups, encore, gratitude
 from examples.test663.cards import H, W, layout
+from examples.test663.faces import portrait
 from examples.test663.features import FacePose
 from examples.test663.hair import beard
 from examples.test663.wardrobe import boot, hands, shoulder
@@ -154,6 +157,32 @@ class EncoreTests(unittest.TestCase):
                     self.assertGreater(palm[1, 1], 0.79)
                     tips.append(p.point("middleTip.L"))
         self.assertGreater(np.ptp(np.array(tips)[:, 0]), 0.24)
+
+    def test_corner_triangles_keep_their_winding_through_frown_and_blink(self):
+        def check(mesh, faces):
+            a, b, c = mesh.vertices[faces, :3].transpose(1, 0, 2)
+            self.assertTrue(np.all(np.cross(b - a, c - a)[:, 1] > 0))
+
+        for t in (2.49, 2.54, 2.68, 2.73, 2.85, 2.93):
+            knight, _ = closeups.take(t)
+            e = knight.expression
+            skin = face.shapes(42).deform(
+                smile=max(0, e.smile), open=e.mouth.opening * (1 - e.mouth.seal)
+            )
+            face.facial_motion(skin, e, 1)
+            lips = face.mouth(skin, e)
+            # Lip rolls plus the band that connects them to the cheeks.
+            check(lips, lips.faces[(lips.faces < 409 * 39).all(axis=1)])
+            loops = lips.vertices[: 409 * 39].reshape(39, 409, -1)
+            np.testing.assert_array_equal(loops[17], loops[18])
+
+        for t in (14.225, 14.33, 14.375, 14.39, 14.42, 14.45):
+            rig = FacePose(gratitude.thanks(t)[0])
+            for side, rim in zip((-1, 1), portrait()[1:3], strict=True):
+                lid, skin = eye(rig, side, rim)[-4:-2]
+                check(lid, lid.faces)
+                check(skin, skin.faces)
+                np.testing.assert_array_equal(skin.vertices[-len(rim.u) :, :3], rim.points)
 
     def test_no_hammer_flip_on_the_downstroke(self):
         hammer = weapons()[2]
