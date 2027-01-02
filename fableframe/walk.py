@@ -65,7 +65,7 @@ class Walk:
             raise ValueError("Step, lift, stance or foot angles exceed the walking range")
         self.stance, self.heel, self.toe = stance, heel, toe
 
-    def _foot(self, name, phase):
+    def _foot(self, name, phase, plant):
         start, back, tip, _ = self.dimensions[name]
         offset = 0 if name == "R" else 0.5
         cycle = floor(phase + offset)
@@ -79,9 +79,12 @@ class Walk:
                 tilt = -self.heel * (1 - ease(u, 0, 0.10))
             if u > self.stance - 0.16:
                 tilt = self.toe * ease(u, self.stance - 0.16, self.stance)
+            tilt *= 1 - plant
             if tilt != 0:
                 contact = "toe" if tilt > 0 else "heel"
         else:
+            if plant:
+                raise ValueError("Settle the soles only while both feet are in contact")
             contact = None
             v = (u - self.stance) / (1 - self.stance)
             height = self.lift * sin(pi * v) ** 2
@@ -104,29 +107,48 @@ class Walk:
         axes = np.array([[cos(a), -sin(a), 0], [sin(a), cos(a), 0], [0, 0, 1]])
         return origin, axes
 
-    def feet(self, distance, *, origin=(0, 0, 0), heading=0):
-        """Return a Foot per side for contact inspection and prop attachment."""
+    def feet(self, distance, *, origin=(0, 0, 0), heading=0, plant=0):
+        """Read the feet. Animate plant from zero to one to settle a stop in double support."""
+        if not 0 <= plant <= 1:
+            raise ValueError("Plant must be between zero and one")
         if not isfinite(distance):
             raise ValueError("Travel must be finite")
         phase = distance / (2 * self.step)
         base, axes = self._world(origin, heading)
         result = {}
         for _, name in SIDES:
-            foot = self._foot(name, phase)
+            foot = self._foot(name, phase, plant)
             result[name] = Foot(tuple(base + axes @ foot.ankle), foot.pitch, heading, foot.contact)
         return result
 
-    def at(self, distance, *, origin=(0, 0, 0), heading=0, crouch=0, swing=1):
-        """Solve a complete editable Pose. Crouch uses metres, swing scales arm motion."""
+    def at(
+        self,
+        distance,
+        *,
+        origin=(0, 0, 0),
+        heading=0,
+        crouch=0,
+        swing=1,
+        balance=(0, 0),
+        plant=0,
+    ):
+        """Solve a pose with optional weight transfer and a planted stop.
+
+        Balance offsets the hips in metres (actor's left, forward). Solve
+        both legs after the shift. Crouch uses metres, swing scales arm motion.
+        """
+        balance = np.asarray(balance, dtype=float)
+        if balance.shape != (2,) or not np.isfinite(balance).all():
+            raise ValueError("Balance needs two finite offsets in metres")
         if not 0 <= crouch <= 0.35 * self.length or not 0 <= swing <= 2:
             raise ValueError("Use a moderate crouch and arm swing between 0 and 2")
-        feet = self.feet(distance, origin=origin, heading=heading)
+        feet = self.feet(distance, origin=origin, heading=heading, plant=plant)
         base, axes = self._world(origin, heading)
         phase = (distance / (2 * self.step)) % 1
         lateral = -cos(tau * (phase - self.stance / 2))
         stride = cos(tau * (phase - 0.04))
         bob = cos(2 * tau * (phase - 0.04))
-        shift = base + axes @ (self.length * 0.035 * lateral, -distance, 0)
+        shift = base + axes @ (self.length * 0.035 * lateral + balance[0], -distance - balance[1], 0)
         pose = self.body.pose(shift, (0, 0, heading))
         angles = {
             "pelvis": (0, -2.4 * lateral, 6 * stride),

@@ -303,6 +303,13 @@ independently, even in reverse. For each foot, `contact` is `"heel"`, `"flat"`,
 `"toe"` or `None` in the air. Use a distance curve to vary speed and pause
 during double support. Add upper-body acting after solving the walk.
 
+At a stop, animate `plant` from 0 to 1 in both `walk.at` and `walk.feet`.
+The heel and toe stay put as the rest of each sole rolls onto the floor.
+Return it to zero before lifting a foot again. For weight transfer, pass
+`balance=(0.035, 0.07)` to `walk.at` to move the hips 35 mm towards the
+actor's left and 70 mm forward. The legs solve again with the same foot
+targets, including on rotated paths.
+
 ### Keeping a point on the skin
 
 Use a [surface pin](fableframe/contact.py) to attach a small prop to a

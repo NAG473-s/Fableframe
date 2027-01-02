@@ -74,7 +74,48 @@ class WalkTests(unittest.TestCase):
             ]
             np.testing.assert_allclose(left.world, right.world, atol=1e-5)
 
+    def test_stop_rolls_each_sole_about_its_last_contact(self):
+        for heading in (0, 49, 160):
+            opts = {"origin": (0.25, -0.5, 0.25), "heading": heading}
+            d = self.walk.step * 2.09
+            start = self.walk.feet(d, **opts)
+            self.assertEqual((start["R"].contact, start["L"].contact), ("heel", "toe"))
+            for k in np.linspace(0, 1, 13):
+                feet = self.walk.feet(d, plant=k, **opts)
+                pose = self.walk.at(d, plant=k, balance=(-k * 0.043, k * 0.072), **opts)
+                for side, pivot in [("R", 0.247 * 0.21), ("L", -0.21)]:
+                    mark = (0, pivot, -0.09)
+                    np.testing.assert_allclose(
+                        pose.point("ankle." + side, mark), start[side].point(mark), atol=1e-6
+                    )
+                    np.testing.assert_allclose(
+                        pose.matrix("ankle." + side)[:3, :3], feet[side].axes, atol=1e-6
+                    )
+                    if k == 1:
+                        self.assertEqual(feet[side].contact, "flat")
+                        for y in (0.247 * 0.21, -0.21):
+                            self.assertAlmostEqual(feet[side].point((0, y, -0.09))[2], 0.25)
+
+    def test_balance_is_local_to_heading_and_preserves_feet(self):
+        d = self.walk.step * 2.6
+        expected = np.array([0.041, -0.076])
+        for angle in (0, 33, 180, -115):
+            start = self.walk.at(d, heading=angle)
+            end = self.walk.at(d, heading=angle, balance=(0.041, 0.076))
+            change = end.point("pelvis") - start.point("pelvis")
+            np.testing.assert_allclose(start.matrix("root")[:2, :2].T @ change[:2], expected, atol=1e-6)
+            for name in ("ankle.R", "ankle.L"):
+                np.testing.assert_allclose(start.matrix(name), end.matrix(name), atol=1e-6)
+
     def test_invalid_moves(self):
+        for balance in [np.nan, (0,), (0, np.inf), (0, 1, 1), (10, 0)]:
+            with self.assertRaises(ValueError):
+                self.walk.at(0, balance=balance)
+        for plant in (-0.1, 1.01, np.nan):
+            with self.assertRaises(ValueError):
+                self.walk.at(0, plant=plant)
+        with self.assertRaisesRegex(ValueError, "both feet"):
+            self.walk.at(self.walk.step * 0.6, plant=0.1)
         for options in [{"step": 1}, {"lift": -2}, {"stance": 0.4}, {"toe": 80}]:
             with self.assertRaises(ValueError):
                 Walk(self.body, **options)
