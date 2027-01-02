@@ -9,6 +9,7 @@ import numpy as np
 from examples import sparring, test663
 from examples.firefly import portrait as face
 from examples.sliding_boot.boots import base
+from examples.sliding_boot.silk import knot
 from examples.sparring.check import weapons
 from examples.sparring.king import eye
 from examples.test663 import closeups, encore, gratitude
@@ -22,6 +23,23 @@ from fableframe.production import Take
 
 
 class EncoreTests(unittest.TestCase):
+    def test_scarf_settles_separately_for_each_closeup(self):
+        self.assertIn("../sliding_boot/silk.py", encore.SOURCES)
+        for start, end in ((-1.5, 0), (2.25, 136 / 24), (9.5, 13.25), (478 / 24, 24)):
+            with self.subTest(start=start):
+                trails = encore.close_trails(start, end)
+                first = knot(closeups.take(start)[0])
+                last = knot(closeups.take(np.nextafter(end, start))[0])
+                for track in trails:
+                    np.testing.assert_allclose(track.at(track.duration)[0], last, atol=1e-8)
+                    np.testing.assert_allclose(track.at(0)[0], first, atol=1e-8)
+                    self.assertAlmostEqual(track.duration, end - start)
+                middle = (start + end) / 2
+                actor = closeups.take(middle)[0]
+                self.assertIsNone(
+                    surface_contact(encore.scarf(actor, middle), weapons()[0].moved(actor.actor.weapon))
+                )
+
     def test_share_the_released_titles_mix_and_edit(self):
         take = Take(encore, encore.SIZE, encore.FPS)
         self.assertEqual(take.count, 612)

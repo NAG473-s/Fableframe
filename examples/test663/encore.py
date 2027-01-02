@@ -2,11 +2,13 @@
 """Another performance of Test 663. The characters and props share one clock."""
 
 from dataclasses import replace
+from functools import lru_cache
 
 import numpy as np
 
 from examples import sparring
 from examples.sliding_boot.players import model
+from examples.sliding_boot.silk import silk, tails
 from examples.sparring.king import royal
 from fableframe import Camera, Exposure, Lamp, merge, pull_focus
 from fableframe.animation import curve
@@ -36,6 +38,7 @@ SOURCES = (
     *story.SOURCES,
     "duel.py",
     "../sliding_boot/players.py",
+    "../sliding_boot/silk.py",
     "../sliding_boot/cast.py",
     "../sliding_boot/boots.py",
     "../sliding_boot/motion.py",
@@ -133,6 +136,22 @@ def duel(t):
     return sparring.stage(f, pair, action_camera(t, pair), sparring.light(pair, portrait=False))
 
 
+@lru_cache(maxsize=4)
+def close_trails(start, end):
+    # The knot follows the same body as the close-up. Stop on this
+    # side of a cut so an incoming pose cannot kick the scarf sideways.
+    def performance(age, second):
+        return take(min(start + age, np.nextafter(end, start)))[0]
+
+    return tails(performance, False, end - start)
+
+
+def scarf(knight, t):
+    for start, end in ((-1.5, 0), (2.25, 136 / FPS), (9.5, 13.25), (478 / FPS, 24)):
+        if t < end or end == 24:
+            return silk(knight, t - start, close_trails(start, end))
+
+
 def scene(t):
     if 0 <= t < 2.25 or 136 / 24 <= t < 9.5:
         return duel(t)
@@ -145,7 +164,7 @@ def scene(t):
     else:
         knight, cam = take(t)
         lights = dialogue(knight.eyes)
-        cast = model(knight, t)
+        cast = model(knight, t, tails=scarf(knight, t))
         if t < 0 or 9.5 <= t < 13.25:
             moment = impact(t)
             pieces, lights = block(knight, cam, lights, t, moment)

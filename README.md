@@ -42,6 +42,11 @@ one another, the shield against its bracer and the hammer against Mallow’s
 face and beard. A tenth of a millimetre separates the rounded striking
 surfaces. Camera shake, sparks and both actors follow the same impact times.
 
+Brin’s two loose scarf ends trail behind the moving knot. At 120 Hz the
+cloth follows eight moving contact spheres on his arm, shoulder and back.
+The check then tests the pleated strips against each other, his costume
+and the weapons. Only the sewn ends are allowed inside the knot.
+
 ### Test 663 with the new cast
 
 [Encore](examples/test663/encore.py) puts the new actors into the original
@@ -54,7 +59,9 @@ teaser. During the reveal, the letters move with the card. The eyes follow
 the changing position of the word “Enemy” before looking back at Mallow.
 [Mallow](examples/test663/gratitude.py) checks the source of the spell,
 meets the viewer’s gaze and waves from the shoulder. The jaw, lips and
-tongue follow speech cues timed to the two recorded voices.
+tongue follow speech cues timed to the two recorded voices. The duel uses
+the same cloth motion as Sparring. Each close-up starts its own simulation
+so a camera cut never pulls the scarf across the courtyard.
 
 ```bash
 uv run --frozen python -m fableframe examples.test663.encore renders/encore.mp4 --size 360x640 --draft --jobs 4

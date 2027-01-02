@@ -6,15 +6,17 @@ from functools import lru_cache
 import numpy as np
 
 from examples.sliding_boot.boots import base
+from examples.sliding_boot.players import clothes
+from examples.sliding_boot.silk import strip, tails
 from examples.test663.duel import BLOCK, COUNTER, A, B
 from examples.test663.hair import beard
 from examples.test663.props import shield, sword
-from examples.test663.wardrobe import boot, guards
+from examples.test663.wardrobe import boot, guards, hands, shoulder
 from fableframe import merge, surface_contact
 from fableframe.biped import SIDES
-from fableframe.geometry import transform
+from fableframe.geometry import surface, transform
 
-from . import FPS
+from . import DURATION, FPS, sword_take
 from .acting import FIRST, LAST, look
 from .footwork import targets
 from .king import expression, practice_hammer
@@ -103,6 +105,46 @@ def check_surfaces(f, pair, *, full=True):
             raise ValueError(f"Story frame {f:g} - {name} at {point}")
 
 
+def check_scarf(f, pair):
+    """Check finished pleats against armour and props after the cloth solve."""
+    k = pair.brin
+    p = k.pose
+    tracks = tails(sword_take, False, DURATION, duel=True)
+    age = (f - FIRST) / FPS
+    sheet = [strip(k, age, track, j) for j, track in enumerate(tracks)]
+    # The first two links are sewn together inside the knot.
+    free = [surface(s[2:], "994444") for s in sheet]
+    require(f, surface_contact(*free) is None, "tangled scarf")
+    cloth = merge(free)
+    belt, plate, collar, layers = clothes(False)
+    pieces = [
+        ("belt", belt.moved(p.deform_matrix("pelvis"))),
+        ("breastplate", plate.moved(p.deform_matrix("chest"))),
+        ("coat", layers[0].deform(p)),
+        ("sleeves", merge([layer.deform(p) for layer in layers[2:]])),
+    ]
+    for side, sign in SIDES:
+        pad = p.matrix("shoulder." + sign)
+        pad[:3, :3] = p.matrix("clavicle." + sign)[:3, :3]
+        cuff = p.matrix("foreTwist." + sign) @ transform((0, 0, 0.59 * k.actor.body.forearm))
+        pieces.extend(
+            [
+                (sign + " shoulder", shoulder(False, side).moved(pad)),
+                (sign + " bracer", guards(False, True).moved(cuff)),
+                (sign + " glove", hands(k.actor, side, sign)),
+            ]
+        )
+    for name, part in pieces:
+        require(f, surface_contact(cloth, part) is None, f"scarf caught on {name}")
+    # Allow the roots to sit inside the folds of the collar.
+    outside = merge([surface(s[4:], "994444") for s in sheet])
+    collar = collar.moved(p.deform_matrix("T2"))
+    require(f, surface_contact(outside, collar) is None, "scarf caught on collar")
+    loose = cloth.moved(A)
+    for name, prop in zip(("sword", "shield", "hammer"), equipment(pair), strict=True):
+        require(f, surface_contact(loose, prop) is None, f"scarf caught on {name}")
+
+
 def check(substeps=4):
     if type(substeps) is not int or substeps < 1:
         raise ValueError("Specify at least one sample per frame")
@@ -111,6 +153,7 @@ def check(substeps=4):
         pair = partners(f)
         check_pose(f, pair)
         check_surfaces(f, pair)
+        check_scarf(f, pair)
     print(f"Checked {(LAST - FIRST) * substeps + 1} poses at {FPS * substeps} Hz")
 
 

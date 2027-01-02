@@ -7,6 +7,7 @@ from functools import lru_cache
 import numpy as np
 
 from examples.sliding_boot.players import model
+from examples.sliding_boot.silk import silk, tails
 from examples.test663 import story as arena
 from examples.test663.duel import BLOCK, COUNTER, A, B
 from examples.test663.fx import burst, pollen
@@ -39,6 +40,7 @@ SOURCES = (
     "acting.py",
     "king.py",
     "../sliding_boot/players.py",
+    "../sliding_boot/silk.py",
     "../sliding_boot/boots.py",
     "../sliding_boot/motion.py",
     "../sliding_boot/cast.py",
@@ -201,10 +203,19 @@ def frame(f, *, story=True):
     return stage(f, take, cam, lights, story=story)
 
 
+def sword_take(t, second):
+    return partners(FIRST + FPS * t).brin
+
+
+def scarf(knight, f):
+    tracks = tails(sword_take, False, DURATION, duel=True)
+    return silk(knight, (f - FIRST) / FPS, tracks)
+
+
 def stage(f, take, cam, lights, *, story=True):
     """Film the exchange from a chosen angle, including camera-facing effects."""
     t = f / FPS
-    parts = [model(take.brin, t).moved(A), royal(take.mallow).moved(B)]
+    parts = [model(take.brin, t, tails=scarf(take.brin, f)).moved(A), royal(take.mallow).moved(B)]
     if story:
         parts.extend([courtyard(663), foliage(663, t), festival(t), pollen(cam, t)])
     for moment, scale in ((BLOCK, 0.704), (COUNTER, 0.578)):

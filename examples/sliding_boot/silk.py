@@ -28,24 +28,55 @@ def support(knight):
     return np.r_[root, guide]
 
 
+def armor(knight):
+    """Approximate the back, pauldron and arm with overlapping moving spheres."""
+    p = knight.pose
+    arm = [p.point(bone + ".R") for bone in ("shoulder", "elbow", "wrist")]
+    s, e, w = arm
+    return np.array(
+        [
+            [*s, 0.195],
+            [*((s + e) / 2), 0.159],
+            [*e, 0.145],
+            [*((e + w) / 2), 0.141],
+            [*w, 0.151],
+            [*p.point("chest"), 0.218],
+            [*p.point("T2"), 0.176],
+            [*p.point("L3"), 0.201],
+        ]
+    )
+
+
 @lru_cache(maxsize=8)
-def tails(action, second, duration):
+def tails(action, second, duration, *, duel=False):
     """Sample the actual knot trajectory, including anticipation and recovery."""
     rate = 24
     samples = np.arange(1 + round(rate * duration)) / rate
-    keys = np.array([support(action(t, second)) for t in samples])
+    poses = [action(t, second) for t in samples]
+    keys = np.array([support(knight) for knight in poses])
     # Upsample the body keys before integrating the much lighter fabric.
     clock = np.arange(1 + round(rate * duration * 5)) / (rate * 5)
     keys = np.stack([np.interp(clock, samples, row) for row in keys.T], axis=1)
     guides = keys[:, 3:]
+    bodies = None
+    if duel:
+        # Keep the shorter end raised just clear of the shoulder as Brin
+        # ducks. The wind catches it again when he comes back up.
+        spheres = np.stack([armor(knight) for knight in poses])
+        flat = spheres.reshape(len(samples), -1)
+        bodies = np.stack([np.interp(clock, samples, row) for row in flat.T], axis=1)
+        bodies = bodies.reshape(len(clock), -1, 4)
+    exit_z = -0.469 if duel else -0.536
+    crosswind = 4.79 if duel else 2.95
     phase = 0.556 if second else 0
     gust = np.sin(3.91 * clock - phase) + 0.577 * np.sin(6.77 * clock + phase)
     wind = xyz(-4.044 - 1.387 * gust, 5.484 + 1.546 * gust, -9.81 + 1.03 * np.cos(4.861 * clock))
     return tuple(
         RibbonTrack(
             keys[:, :3],
-            guides + np.array([0.783 * j, 0.398 * j, -0.536 * j]),
-            acceleration=wind * (1 - 0.123 * j) + [2.95 * j, 1.836 * j, -3.27 * j],
+            guides + np.array([0.783 * j, 0.398 * j, exit_z * j]),
+            acceleration=wind * (1 - 0.123 * j) + [crosswind * j, 1.836 * j, -3.27 * j],
+            spheres=bodies,
             length=0.742 - 0.136 * j,
             rate=rate * 5,
             links=21 - 3 * j,

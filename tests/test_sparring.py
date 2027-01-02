@@ -8,7 +8,7 @@ import numpy as np
 
 from examples import sparring as study
 from examples.sparring.acting import look
-from examples.sparring.check import check_pose, check_surfaces, equipment
+from examples.sparring.check import check_pose, check_scarf, check_surfaces, equipment
 from examples.sparring.footwork import targets
 from examples.sparring.king import eye
 from examples.test663.duel import BLOCK, COUNTER, A, B
@@ -19,6 +19,12 @@ from fableframe.production import Take
 
 
 class RehearsalTests(unittest.TestCase):
+    def test_silk_clears_the_glove_and_sword_as_brin_gets_back_up(self):
+        self.assertIn("../sliding_boot/silk.py", study.SOURCES)
+        for f in (157.0, 170.5, 194.5, 210.75, 211.5, 216.25, 217, 222):
+            with self.subTest(f=f):
+                check_scarf(f, study.partners(f))
+
     def test_six_independently_addressable_shots(self):
         take = Take(study, study.SIZE, study.FPS)
         self.assertEqual(take.count, 156)
