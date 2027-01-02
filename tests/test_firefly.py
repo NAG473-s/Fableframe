@@ -2,6 +2,7 @@
 """Continuity of the five camera setups and their shared character performance."""
 
 import unittest
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -40,13 +41,14 @@ from examples.firefly.portrait import (
     curls,
     ear,
     eye,
+    facial_motion,
     mouth,
     pendant_frame,
     shapes,
     sway,
     throat,
 )
-from fableframe import FrameRange, Material, SurfacePin, project, render
+from fableframe import Expression, FrameRange, Material, Mouth, SurfacePin, project, render
 from fableframe.geometry import transform
 from fableframe.production import Take
 
@@ -162,6 +164,33 @@ class FireflyTests(unittest.TestCase):
         self.assertGreaterEqual(
             sum(row.tobytes() in rim for row in mouth(base, performance(0).face).vertices), 409
         )
+
+    def test_breath_moves_the_nose_without_sliding_pigment(self):
+        held, intake = (performance(t).face for t in (4.303, 6.158))
+        self.assertGreater(intake.flare, held.flare + 0.53)
+        self.assertLess(intake.squint, held.squint)
+        face = shapes().deform()
+        rest = facial_motion(shapes().deform(), held)
+        flex = facial_motion(face, replace(held, flare=intake.flare))
+        before, after = rest.vertices, flex.vertices
+        np.testing.assert_array_equal(before[:, 6:], after[:, 6:])
+        n = before[:, :3]
+        displacement = after[:, :3] - n
+        for sign in (-1, 1):
+            wing = (abs(n[:, 2] + 0.319) < 0.04) & (abs(n[:, 0] - sign * 0.123) < 0.07)
+            self.assertGreater((sign * displacement[wing, 0]).max() * RADIUS, 0.001)
+        np.testing.assert_array_equal(displacement[n[:, 2] > 0.63], 0)
+        np.testing.assert_allclose(np.linalg.norm(after[321:-321, 3:6], axis=1), 1, atol=1e-5)
+
+    def test_lip_corner_diagonals_support_a_seal(self):
+        for smile, bias in ((-0.18, -0.622), (-0.16, 0.52), (0.32, -0.27), (0.69, 0.38)):
+            for seal in (0.985, 0.99999, 1):
+                expression = Expression(smile=smile, smile_bias=bias, mouth=Mouth(0.11, seal=seal))
+                skin = shapes().deform(smile=max(0, smile), open=0.11 * (1 - seal))
+                lips = mouth(facial_motion(skin, expression), expression)
+                faces = lips.faces[(lips.faces < 409 * 18).all(axis=1)]
+                a, b, c = lips.vertices[faces, :3].transpose(1, 0, 2)
+                self.assertGreater(np.min(np.cross(b - a, c - a)[:, 1]), 1e-9)
 
     def test_palm_leaves_room_for_the_smile_and_surprise(self):
         # Check the on-screen distance from the actual fingers to each

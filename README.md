@@ -470,6 +470,20 @@ tongue and lip joints. Set the head pose first. The blink times mark the
 first full closure. `hold` is part of `duration` in seconds. `closing` is
 the fraction of the remaining time used for the downstroke.
 
+Facial movements can overlap. Let `asymmetry` lift one brow and give
+`smile_bias` a separate cue between −1 and 1. Positive values favour the
+actor's left. Without a separate mouth cue the corners follow the brow
+bias as before. Set `squint`, `furrow` and `flare` between 0 and 1 to
+tighten both lids, bring the inner brows together and open the nostrils.
+A full blink overrides the squint at both lid margins.
+
+The [rehearsal](examples/sliding_boot/rehearsal.py) times Tavi's raised
+brow before the suppressed smile. One mouth corner rises while the lips
+stay sealed. In [Mira's performance](examples/firefly/performance.py) an
+intake of breath moves the wings of the nose. These gestures drive the
+joints and the deformed face. The ear shell has a recessed concha and a
+rolled rim, with a clear path for each pendant.
+
 Each speech cue supplies the time
 of a mouth shape, in seconds. Use a named shape from `VISEMES` or a custom
 `Mouth`. Speech timing is supplied by the animator.

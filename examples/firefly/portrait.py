@@ -155,13 +155,56 @@ def shapes(freckles=763):
     )
 
 
-def eye(skin, side, gaze, blink, raised, smile, constriction=0):
+def facial_motion(skin, expression, character=0):
+    """Move the central cheek, brow pinch and nostrils in the actor's rest chart.
+
+    The eye and lip patches attach to the same moving boundary rings. The
+    alar lift moves pigmentation as well as silhouette, even in profile.
+    """
+    chart = skin.vertices.reshape(193, 321, 12)
+    # Character-specific resting asymmetry in addition to the animated
+    # cheek lead. Keep corrections local so the seated jaw stays continuous.
+    bias = (0.77, -0.83, 0.63)[character]
+    breathe = expression.flare
+    pinch = expression.furrow
+    squeeze = expression.squint
+    lead = expression.corners
+    grid = chart[31:163, 47:274]
+    x, _, z = grid[..., :3].transpose(2, 0, 1)
+    u = np.abs(x)
+    nose = bump(x, z, 0, -0.28, 0.194, 0.177)
+    wing = bump(u, z, 0.123, -0.319, 0.069, 0.066)
+    cheek = bump(u, z, 0.453, -0.253, 0.156, 0.17)
+    lift = (squeeze * 0.72 + (0.50 * lead + 0.14 * bias) * np.tanh(x * 7)) * cheek
+    knot = bump(u, z, 0.104, 0.153, 0.122, 0.094)
+    fold = bump(u, z, 0.043 + 0.113 * (z - 0.14), 0.155, 0.018, 0.089)
+    # Both hands and head travel in metres. Here 0.01 corresponds to about
+    # 1.4 mm of movement in the final shot.
+    dx = 0.0098 * bias * nose + 0.015 * breathe * wing * np.tanh(x * 20)
+    dx -= 0.013 * pinch * knot * np.tanh(x * 15)
+    dy = (-0.014 * lift - 0.007 * breathe * wing) + pinch * (0.0092 * fold - 0.012 * knot)
+    dz = 0.014 * lift + (0.009 * breathe + 0.0019 * bias * x) * wing
+    dz -= 0.016 * pinch * knot
+    # Keep one unchanged ring of neighbours outside the active region.
+    fade = smooth((0.617 - u) / 0.107) * smooth((z + 0.647) / 0.20) * smooth((0.581 - z) / 0.231)
+    grid[..., :3] += xyz(dx, dy, dz) * fade[..., None]
+    grid[..., 6:9] *= 1 - (0.161 * pinch * fold)[..., None]
+    # Rebuild the normals from the shifted tangent planes. Keep the
+    # authored normals where the displacement fades at the boundary.
+    rows, cols = np.gradient(grid[..., :3], axis=(0, 1))
+    updated = normalize(np.cross(cols, rows))
+    grid[1:-1, 1:-1, 3:6] = normalize(mix(grid[..., 3:6], updated, smooth(fade * 2)))[1:-1, 1:-1]
+    return skin
+
+
+def eye(skin, side, gaze, blink, raised, smile, constriction=0, *, furrow=0, squint=0, bias=0):
     """Wrap the two lid rolls around a convex cornea. Meet at the same margin."""
     x0, x1 = (176, 258) if side > 0 else (62, 144)
     rim, u, v = open_rim(skin, x0, x1, 76, 130, 103)
     u *= side
     z0 = -0.042
     height = 0.094 - 0.016 * smile + 0.018 * raised + 0.029 * gaze[1]
+    height *= 1 + 0.059 * bias * side - 0.21 * squint
     # Close a sub-pixel slit before precision collapses the corner triangles.
     blink = 1.0 if blink >= 0.9995 else blink
     opening = 1 - blink
@@ -170,7 +213,7 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     line = z0 + tilt + 0.061 * gaze[1]
     middle = line - 0.028 * (1 - u**2)
     top = line + height * arc * (1 - 0.109 * u)
-    bottom = line - (0.068 - 0.029 * smile) * arc * (1 + 0.17 * u)
+    bottom = line - (0.068 - 0.029 * smile) * arc * (1 + 0.17 * u) * (1 - 0.47 * squint)
     upper = v >= 0
     edge = middle + opening * (np.where(upper, top, bottom) - middle)
     x = side * (EYES + 0.171 * u)
@@ -232,7 +275,12 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     ry = inner_y + smooth(t) * (outer_y - inner_y)
     ry -= (np.sin(np.pi * t) * np.where(upper, 0.023, 0.014)) * ridge
     depth = np.exp(-(((t - 0.654 - 0.06 * u) / 0.099) ** 2)) * upper * ridge
-    lower = np.exp(-(((t - 0.61 - 0.12 * u) / 0.115) ** 2)) * ~upper * ridge * max(0, smile)
+    lower = (
+        np.exp(-(((t - 0.61 - 0.12 * u) / 0.115) ** 2))
+        * ~upper
+        * ridge
+        * (max(0, smile) + 0.49 * squint)
+    )
     ry += 0.01 * depth + 0.006 * lower
     border = tint(outer_x, outer_z)
     dye = np.where(upper[:, None], rgb("8c4537"), rgb("ce7860"))
@@ -290,9 +338,11 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     )
 
     b = np.linspace(-1, 1, 42)
-    bx = side * (0.337 + 0.23 * b)
+    pinch = furrow * (1 - smooth((b + 0.921) / 1.45))
+    bx = side * (0.337 + 0.23 * b - 0.029 * pinch + 0.005 * side * bias)
     bz = 0.142 + 0.063 * (1 - (b - 0.19) ** 2) - 0.029 * b + raised * (0.089 - 0.049 * b)
-    path = xyz(bx, front(bx, bz) - 0.014, bz)
+    bz += 0.011 * bias * side * (1 - b * b) - 0.038 * pinch
+    path = xyz(bx, front(bx, bz) - 0.014 - 0.013 * pinch, bz)
     thickness = 0.001 + 0.033 * (1 - 0.408 * b) * (1 - b**4) ** 0.45
     # Hair direction changes from near vertical at the nose to almost flat at
     # the outer end. Individual tips break up the silhouette in close-ups.
@@ -403,7 +453,7 @@ def mouth(skin, expression):
     rim, u, v = open_rim(skin, 74, 246, 28, 60, 47)
     gap = (0.002 + 0.207 * opening + 0.016 * max(0, smile)) * (1 - shape.seal)
     roundness = shape.roundness
-    side = expression.asymmetry
+    side = expression.corners
 
     def margins(q, bow):
         # The corners rise at different speeds, with a shallower groove
@@ -453,6 +503,13 @@ def mouth(skin, expression):
     uv[..., 0] += (np.where(upper, 0.291, 0.179) - uv[..., 0]) * moisture + 0.058 * furrow
     uv[..., 1] += 0.45 * moisture
     rolls = surface(xyz(xx, yy, zz), pigment, M.COMPLEXION, uv=uv, closed=True)
+    # When the lips seal, both corners sit on the shared lip tangent.
+    # Run each first diagonal into the roll to give the corner area,
+    # even with one side of the mouth pulling up and the other down.
+    rolls.faces = rolls.faces.copy()
+    for i in (0, int(np.argmin(u))):
+        j = i + len(u)
+        rolls.faces[2 * i : 2 * i + 2] = ((i, i + 1, j + 1), (i, j + 1, j))
     cheeks = seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening)
     join_skin(rolls, cheeks, v, t, 0.64, 0.29)
     parts = [rolls, cheeks]
@@ -914,6 +971,7 @@ def portrait(pose, expression, t, constriction=0):
     skin = shapes().deform(
         smile=max(0, expression.smile), open=expression.mouth.opening * (1 - expression.mouth.seal)
     )
+    facial_motion(skin, expression)
     throat(skin, pose)
     parts = [
         skin,
@@ -926,6 +984,19 @@ def portrait(pose, expression, t, constriction=0):
         direction = head[:3, :3].T @ -pose.matrix("eye." + sign)[:3, 1]
         blink = expression.blink_left if side == 1 else expression.blink_right
         raised = expression.brows + side * expression.asymmetry * 0.5
-        parts.append(eye(skin, side, direction[[0, 2]], blink, raised, expression.smile, constriction))
+        parts.append(
+            eye(
+                skin,
+                side,
+                direction[[0, 2]],
+                blink,
+                raised,
+                expression.smile,
+                constriction,
+                furrow=expression.furrow,
+                squint=expression.squint,
+                bias=0.77,
+            )
+        )
     head[:3, :3] *= RADIUS
     return merge(parts).moved(head)

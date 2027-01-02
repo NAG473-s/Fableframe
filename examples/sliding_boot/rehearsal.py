@@ -140,6 +140,36 @@ def performance(t, second):
         close = blink(t + offset, *blinks, duration=0.162, closing=0.347, hold=0.019)
         return close + (1 - close) * (0.076 * laugh + 0.022 * abs(tilt))
 
+    # Brow and mouth cues lead each other at different points. The held
+    # lip seal buys Tavi a beat of restraint even as one cheek rises.
+    if second:
+        lead, pinch, tighten = curve(
+            t,
+            (0, (0.06, 0.37, 0.11)),
+            (0.952, (-0.07, 0.48, 0.23)),
+            (1.308, (0.06, 0.13, 0.011)),
+            (1.648, (0.02, 0.69, 0.219)),
+            (1.894, (-0.22, 0.581, 0.342)),
+            (2.121, (-0.619, 0.27, 0.281)),
+            (2.381, (-0.38, 0.063, 0.069)),
+            (2.612, (-0.13, 0.0, 0.375)),
+            (3.0, (0.19, 0.159, 0.206)),
+            (4.42, (-0.046, 0.342, 0.21)),
+        )
+    else:
+        lead, pinch, tighten = curve(
+            t,
+            (0, (0.121, 0.36, 0.166)),
+            (0.486, (-0.06, 0.127, 0.069)),
+            (0.777, (0.467, 0.14, 0.021)),
+            (1.22, (0.17, 0.035, 0.298)),
+            (2.749, (-0.33, 0.007, 0.118)),
+            (2.993, (-0.15, 0.161, 0.483)),
+            (3.116, (0.13, 0.034, 0.241)),
+            (3.386, (0.269, 0.18, 0.466)),
+            (3.659, (0.046, 0.06, 0.19)),
+            (4.45, (-0.09, 0.57, 0.359)),
+        )
     lips = Mouth(
         opening=0.021 + (0.387 + 0.168 * sin(23.5 * u - 0.783)) * laugh + 0.015 * breath,
         seal=ease(t, start - 0.788, start - 0.469) - ease(t, start - 0.121, start + 0.036),
@@ -152,6 +182,10 @@ def performance(t, second):
         blink_left=lid(0.004),
         blink_right=lid(-0.004),
         mouth=lips,
+        smile_bias=lead,
+        furrow=pinch,
+        squint=tighten,
+        flare=0.135 + 0.113 * breath + 0.341 * laugh + 0.26 * anticipate,
     )
     return player(animate(a, t), second, expression=expression)
 

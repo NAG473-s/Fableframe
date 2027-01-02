@@ -170,6 +170,7 @@ def portrait(knight):
     skull = face.shapes(571 if second else 42).deform(
         smile=max(0, e.smile), open=e.mouth.opening * (1 - e.mouth.seal)
     )
+    face.facial_motion(skull, e, 2 if second else 1)
     face.throat(skull, p, body.head_radius)
     parts = [skull, face.mouth(skull, e)]
     if not second:
@@ -178,7 +179,20 @@ def portrait(knight):
         eye = p.matrix("head")[:3, :3].T @ -p.matrix("eye." + sign)[:3, 1]
         lid = e.blink_left if side > 0 else e.blink_right
         brow = e.brows + side * e.asymmetry * 0.5
-        parts.append(face.eye(skull, side, eye[[0, 2]], lid, brow, e.smile, 0.085))
+        parts.append(
+            face.eye(
+                skull,
+                side,
+                eye[[0, 2]],
+                lid,
+                brow,
+                e.smile,
+                0.085,
+                furrow=e.furrow,
+                squint=e.squint,
+                bias=0.63 if second else -0.83,
+            )
+        )
     parts = merge(parts)
     optical = parts.vertices[:, 11] == M.CORNEA
     shaped = parts.deformed(lambda q: likeness(q, second))

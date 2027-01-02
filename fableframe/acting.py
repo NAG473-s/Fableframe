@@ -87,14 +87,25 @@ class Expression:
     blink_left: float = 0
     blink_right: float = 0
     mouth: Mouth = Mouth()
+    smile_bias: float | None = None
+    squint: float = 0
+    furrow: float = 0
+    flare: float = 0
 
     def __post_init__(self):
         for value in (self.smile, self.brows, self.asymmetry):
             _range(value, -1)
-        _range(self.blink_left)
-        _range(self.blink_right)
+        if self.smile_bias is not None:
+            _range(self.smile_bias, -1)
+        for value in (self.blink_left, self.blink_right, self.squint, self.furrow, self.flare):
+            _range(value)
         if not isinstance(self.mouth, Mouth):
             raise ValueError("Use a Mouth pose or a sampled viseme")
+
+    @property
+    def corners(self):
+        """Keep older performances linked unless the mouth has its own timing."""
+        return self.asymmetry if self.smile_bias is None else self.smile_bias
 
     def apply(self, pose, target=None):
         """Set local face joint rotations and optionally converge on a world target.
@@ -127,14 +138,20 @@ class Expression:
                 if hypot(x, y) > 1e-8:
                     yaw = min(35, max(-35, degrees(atan2(x, -y))))
             brow = min(1.0, max(-1.0, self.brows + side * self.asymmetry * 0.5))
-            smile = min(1.0, max(-1.0, self.smile + side * self.asymmetry * 0.2))
+            smile = min(1.0, max(-1.0, self.smile + side * self.corners * 0.2))
+            tighten = self.squint * (1 - blink)
             rotations["eye" + suffix] = (pitch, 0, yaw)
-            rotations["lidTop" + suffix] = (blink * 54 + pitch * (1 - blink) * 0.61, 0, 0)
-            rotations["lidBottom" + suffix] = (-blink * 18 - 6 * max(smile, 0), 0, 0)
-            rotations["brow" + suffix] = (-23 * brow, 5 * side * brow, 0)
-            rotations["browInner" + suffix] = (-21 * brow, -12 * side * brow, 0)
+            rotations["lidTop" + suffix] = (blink * 54 + pitch * (1 - blink) * 0.61 + 8 * tighten, 0, 0)
+            rotations["lidBottom" + suffix] = (-blink * 18 - 6 * max(smile, 0) - 13 * tighten, 0, 0)
+            rotations["brow" + suffix] = (-23 * brow + 6 * self.furrow, 5 * side * brow, 0)
+            rotations["browInner" + suffix] = (
+                -21 * brow + 15 * self.furrow,
+                -12 * side * brow,
+                -side * 11 * self.furrow,
+            )
             rotations["browOuter" + suffix] = (-14 * brow, 7 * side * brow, 0)
-            rotations["cheek" + suffix] = (-14 * smile, side * 6 * smile, 0)
+            rotations["cheek" + suffix] = (-14 * smile - 7 * self.squint, side * 6 * smile, 0)
+            rotations["nostril" + suffix] = (-4 * self.flare, side * 12 * self.flare, 0)
             rotations["lipCorner" + suffix] = (
                 -23 * smile,
                 side * 11 * smile,

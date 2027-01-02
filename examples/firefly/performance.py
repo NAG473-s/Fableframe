@@ -437,6 +437,29 @@ def performance(t):
         (6.24, 0.169),
         (7.49, -0.123),
     )
+    # A corner catches just before the smile. The far cheek follows
+    # several frames later and both relax when she draws breath.
+    lead, furrow, squint = curve(
+        t,
+        (0.0, (0.11, 0.06, 0.07)),
+        (0.763, (0.09, 0.34, 0.24)),
+        (1.178, (-0.07, 0.17, 0.02)),
+        (1.709, (0.04, 0.00, 0.00)),
+        (2.671, (0.11, 0.26, 0.19)),
+        (3.128, (0.43, 0.05, 0.05)),
+        (3.55, (0.07, 0.08, 0.07)),
+        (4.303, (-0.11, 0.27, 0.16)),
+        (4.62, (-0.52, 0.06, 0.13)),
+        (4.94, (-0.17, 0.02, 0.48)),
+        (5.22, (-0.23, 0.01, 0.32)),
+        (5.62, (0.04, 0.12, 0.49)),
+        (5.95, (0.13, 0.10, 0.24)),
+        (6.151, (-0.071, 0.01, 0.00)),
+        (6.643, (0.271, 0.04, 0.084)),
+        (7.5, (0.022, 0.01, 0.293)),
+    )
+    inhale = max(0, respiration(t + 0.092) - respiration(t - 0.051))
+    flare = min(1.0, 0.081 + 0.704 * inhale + 0.18 * max(0, smile))
     closures = (0.752, 2.168, 3.54, 4.479, 5.923)
     face = Expression(
         smile,
@@ -445,6 +468,10 @@ def performance(t):
         blink(t, *closures, duration=0.189, closing=0.364, hold=0.026),
         blink(t - 0.009, *closures, duration=0.196, closing=0.372, hold=0.023),
         BREATH.at(t),
+        smile_bias=lead,
+        furrow=furrow,
+        squint=squint,
+        flare=flare,
     )
     # Eyes acquire the new target first. Break the pursuit briefly to
     # glance at the open palm and refocus just before contact.

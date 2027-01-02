@@ -61,6 +61,17 @@ class RehearsalTests(unittest.TestCase):
         self.assertGreater(wide[2, 0] - narrow[2, 0], 0.04)
         self.assertIsNot(kerchief(True), kerchief(False))
 
+    def test_tavi_holds_one_corner_before_laughing(self):
+        skeptical, restrained, laugh = (study.cast(t)[1].expression for t in (1.648, 2.121, 2.612))
+        self.assertGreater(skeptical.asymmetry, 0.6)
+        self.assertLess(abs(skeptical.corners), 0.05)
+        self.assertGreater(skeptical.furrow, restrained.furrow)
+        self.assertLess(restrained.corners, -0.58)
+        self.assertEqual(restrained.mouth.seal, 1.0)
+        self.assertGreater(laugh.smile, 0.5)
+        self.assertGreater(laugh.squint, 0.3)
+        self.assertEqual(laugh.mouth.seal, 0.0)
+
     def test_actor_looks_at_the_partner_before_both_turn_away(self):
         for t in (
             0,

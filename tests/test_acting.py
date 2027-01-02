@@ -60,6 +60,42 @@ class Acting(unittest.TestCase):
         face.apply(p, target)
         np.testing.assert_array_equal(p.world, original)
 
+    def test_independent_lid_cheek_brow_and_nose_controls(self):
+        def pose(**controls):
+            return Expression(**controls).apply(self.body.pose())
+
+        raised = pose(asymmetry=0.82)
+        implicit = pose(asymmetry=0.82, smile_bias=0.82)
+        np.testing.assert_array_equal(raised.world, implicit.world)
+        even = pose(asymmetry=0.82, smile_bias=0)
+        tight = pose(asymmetry=0.82, smile_bias=0, squint=0.68, furrow=0.81, flare=0.47)
+        for side in ("R", "L"):
+            for name in ("brow", "eye", "nostril"):
+                np.testing.assert_array_equal(
+                    raised.matrix(name + "." + side), even.matrix(name + "." + side)
+                )
+            self.assertFalse(
+                np.allclose(raised.matrix("lipCorner." + side), even.matrix("lipCorner." + side))
+            )
+            for name in ("lidTop", "lidBottom", "browInner", "cheek", "nostril"):
+                self.assertFalse(
+                    np.allclose(even.matrix(name + "." + side), tight.matrix(name + "." + side))
+                )
+            for name in ("eye", "lipCorner"):
+                np.testing.assert_array_equal(
+                    even.matrix(name + "." + side), tight.matrix(name + "." + side)
+                )
+        shut = pose(blink_left=1)
+        squeezed = pose(blink_left=1, squint=1)
+        for name in ("lidTop.L", "lidBottom.L"):
+            np.testing.assert_array_equal(shut.matrix(name), squeezed.matrix(name))
+        Expression().apply(tight)
+        np.testing.assert_array_equal(tight.world, pose().world)
+        for key in ("smile_bias", "squint", "furrow", "flare"):
+            for value in (np.nan, 1.01, -1.01):
+                with self.assertRaises(ValueError):
+                    pose(**{key: value})
+
     def test_peripheral_and_invalid_goals(self):
         pose = self.body.pose()
         for target in [(0, 21, 0), (12, 0, 1), (-5, -1, 8)]:
