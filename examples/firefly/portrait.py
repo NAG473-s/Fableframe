@@ -491,36 +491,63 @@ def mouth(skin, expression):
     return merge(parts)
 
 
+def ear(side):
+    """One continuous shell from the ear canal over the helix and around the back."""
+    theta = np.linspace(0, np.pi, 111)[:, None]
+    angle = np.linspace(-np.pi, np.pi, 137)
+    r = np.sin(theta)
+    u, v = r * np.cos(angle), r * np.sin(angle)
+    facing = smooth(np.cos(theta) * 2.8)
+    lobe = smooth((-v - 0.39) / 0.394)
+    # A rolled helix surrounds a recessed concha. The antihelix forks
+    # towards the temple. The lower branch fades into the fleshy lobe.
+    helix = np.exp(-(((r - 0.86) / 0.116) ** 2)) * (1 - lobe) * smooth((v + 1.24 + 0.77 * u) * 2)
+    bowl = bump(u, v, -0.097, -0.081, 0.411, 0.447)
+    canal = bump(u, v, -0.279, -0.15, 0.183, 0.192)
+    arch = 0.361 - 0.33 * (v + 0.028) ** 2 - 0.62 * smooth((-v - 0.16) / 0.493)
+    fork = 0.7 * smooth((v - 0.147) / 0.352)
+    ridge = np.maximum(
+        bump(u, v, arch, 0.016, 0.143, 0.519),
+        bump(u, v, arch - fork, 0.324, 0.17, 0.194),
+    )
+    tragus = bump(u, v, -0.509, -0.17, 0.207, 0.16)
+    root = bump(u, v, -0.478, 0.125 - 0.217 * u, 0.345, 0.097)
+    plate = 0.030 * helix + 0.025 * ridge + 0.041 * tragus + 0.017 * root
+    relief = plate - 0.029 * bowl - 0.015 * canal
+    d = 0.008 + 0.044 * np.cos(theta) + facing * relief
+    d += 0.018 * (1 - facing) * (1 - r**2)
+    # Sweep the ear back. Its silhouette widens towards the upper rim.
+    h = u * (0.127 + 0.014 * v - 0.027 * lobe) + 0.043 * v - 0.009 * lobe
+    x = 0.818 + h * 0.638 + d * 0.77
+    y = -0.049 + h * 0.77 - d * 0.638
+    z = -0.218 + v * (0.238 + 0.005 * side) + 0.012 * u
+    color = mix(rgb("df765d"), rgb("883533"), facing * (0.591 * bowl + 0.487 * canal))
+    color = mix(color, rgb("fda880"), facing * (13.7 * plate + 0.41 * lobe))
+    transmission = 0.25 + 0.72 * smooth((r - 0.47) * 2.04) - 0.161 * lobe
+    uv = np.stack((0.433 - 0.062 * helix, transmission), axis=-1)
+    shell = surface(xyz(side * x, y, z), color, M.COMPLEXION, uv=uv, closed=True)
+    # Use one smooth normal per pole and discard the zero-area triangles.
+    n = len(angle)
+    grid = shell.vertices.reshape(len(theta), n, 12)
+    for end, row in ((0, 1), (-1, -2)):
+        grid[end, :, 3:6] = normalize(np.mean(grid[row, :-1, 3:6], axis=0))
+    k = np.arange(len(shell.faces))
+    shell.faces = shell.faces[
+        ((k >= 2 * (n - 1)) | (k % 2 == 1)) & ((k < len(k) - 2 * (n - 1)) | (k % 2 == 0))
+    ]
+    if side > 0:
+        shell.vertices[:, 3:6] *= -1
+        shell.faces = shell.faces[:, [0, 2, 1]]
+    return shell
+
+
 @lru_cache(maxsize=1)
 def details():
     parts = []
     for side in (-1, 1):
-        ear = (side * 0.77, -0.024, -0.225)
-        parts.append(ball(ear, (0.166, 0.102, 0.254), "ea886c", M.SKIN, n=36, rot=(0, side * 9, 0)))
-        parts.append(ball((side * 0.80, -0.092, -0.22), (0.115, 0.04, 0.177), "b55648", M.SKIN, n=24))
-        parts.append(
-            tube(
-                [
-                    (side * 0.804, -0.13, -0.346),
-                    (side * 0.759, -0.137, -0.292),
-                    (side * 0.776, -0.135, -0.156),
-                    (side * 0.851, -0.128, -0.135),
-                ],
-                [0.008, 0.035, 0.028, 0.004],
-                "ef8c6b",
-                M.SKIN,
-                n=9,
-                steps=17,
-            )
-        )
+        parts.append(ear(side))
         parts.append(ball((side * 0.808, -0.115, -0.379), 0.032, "efb543", M.METAL, n=16))
-    mesh = merge(parts)
-    v = mesh.vertices
-    ears = v[:, 11] == M.SKIN
-    v[ears, 11] = M.COMPLEXION
-    v[ears, 9] = 0.431
-    v[ears, 10] = 0.94 * smooth((np.abs(v[ears, 0]) - 0.768) / 0.157)
-    return mesh
+    return merge(parts)
 
 
 # Inertial cues in degrees at the footfalls, head turns and lift-off. A
@@ -630,7 +657,7 @@ def headband():
     fade = smooth((np.abs(a) - 1.477) / 0.461)
     axis = xyz(np.sin(a), 0, np.cos(a))
     base = axis * (band_radius(a) - 0.251 * fade)[..., None]
-    base += xyz(0, band_center(a) - 0.097 * fade, BAND_HEIGHT)
+    base += xyz(0, band_center(a) - 0.178 * fade, BAND_HEIGHT + 0.047 * fade)
     theta = np.linspace(np.pi, -np.pi, 33)[None]
     radius = 0.048 * np.cos(theta)
     z = 0.113 * np.sin(theta)
@@ -679,6 +706,13 @@ def curls():
         r = span * (0.36 + 0.619 * np.sin(t * 2.39)) + 0.039 * np.sin(t * 17 + j)
         r += 0.129 * back * np.sin(t * np.pi * 0.83)
         z = 1.145 - t**1.37 * rng.uniform(1.59, 2.013)
+        # Divide the curl groups at each temple so a head turn cannot
+        # drag the heavy nape locks through the ear or its pendant.
+        sweep = smooth((0.617 - z) / 0.645)
+        if j in (0, 16, 17):
+            phi += (1 if j >= 16 else -1) * (0.193 if j in (0, 16) else 0.163) * sweep
+        elif j in (1, 2, 15):
+            phi += {1: 0.517, 2: 0.279, 15: -0.293}[j] * sweep
         path = xyz(r * np.sin(phi), 0.075 - r * np.cos(phi), z)
         curl(path, rng.uniform(0.168, 0.248), (np.sin(theta), -np.cos(theta), 0), 2.47, 0.724)
     for side in (-1, 1):
@@ -752,10 +786,10 @@ def curls():
         [
             (0.749, 0.03, 0.69),
             (0.945, -0.084, 0.49),
-            (1.021, -0.197, 0.278),
-            (0.934, -0.176, 0.036),
-            (0.983, -0.096, -0.23),
-            (0.875, -0.064, -0.336),
+            (1.021, -0.242, 0.278),
+            (0.934, -0.337, 0.036),
+            (0.896, -0.357, -0.188),
+            (0.829, -0.325, -0.314),
         ],
         0.121,
         normal=(1, 0, 0),
@@ -862,8 +896,14 @@ def throat(skin, pose, radius=RADIUS):
     p += (xyz(s, -c, 0) @ frame.T) * fullness[..., None]
     gradient = mix(rgb("a95c45"), rgb("cc7654"), smooth(up / 0.43))
     shade = 1 - (0.274 * front + 0.125) * np.exp(-(((up - 0.581) / 0.183) ** 2))
-    dye = mix(gradient * shade[..., None], grid[start, :, 6:9], smooth((up - 0.50) / 0.49))
-    uv = mix(np.array([0.465, 0]), grid[start, :, 9:11], smooth(up))
+    # Fade fine pigment across the last rows only. Pulling individual
+    # freckles down the whole throat leaves vertical bands under the chin.
+    edge = grid[start, :, 6:11]
+    soft = sum(np.roll(edge, k, axis=0) for k in range(-5, 6)) / 11
+    soft[[0, -1]] = 0.5 * (soft[0] + soft[-1])
+    blend = mix(soft, edge, smooth((up - 0.916) / 0.084))
+    dye = mix(gradient * shade[..., None], blend[..., :3], smooth((up - 0.50) / 0.49))
+    uv = mix(np.array([0.465, 0]), blend[..., 3:5], smooth(up))
     skin_patch = surface(p, dye, M.COMPLEXION, uv=uv, closed=True).vertices.reshape(*p.shape[:2], 12)
     skin_patch[-1, :, 3:6] = normalize(skin_patch[-1, :, 3:6] + grid[start, :, 3:6])
     grid[: start + 1] = skin_patch

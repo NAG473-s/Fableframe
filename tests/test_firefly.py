@@ -38,6 +38,7 @@ from examples.firefly.portrait import (
     band_center,
     band_radius,
     curls,
+    ear,
     eye,
     mouth,
     pendant_frame,
@@ -271,6 +272,24 @@ class FireflyTests(unittest.TestCase):
             under = (abs(y - band_center(a)) < 0.08) & (abs(a) < 1.5)
             self.assertGreater(under.sum(), 100)
             self.assertLess(np.max(r[under] - band_radius(a[under])), 0)
+
+    def test_outer_ear_carries_its_stud_and_has_two_smooth_caps(self):
+        for side in (-1, 1):
+            shell = ear(side)
+            v = shell.vertices
+            self.assertTrue(np.all(v[:, 11] == Material.COMPLEXION))
+            np.testing.assert_allclose(v[::137], v[136::137], atol=1e-6)
+            a, b, c = v[shell.faces, :3].transpose(1, 0, 2)
+            axes = np.cross(b - a, c - a)
+            normals = v[shell.faces, 3:6].mean(1)
+            self.assertGreater((axes * normals).sum(1).min(), 1e-8)
+            # The deployed stud should meet the skin near the pivot.
+            stud = np.array([side * 0.808, -0.115, -0.379])
+            hit = SurfacePin.cast(shell, stud - (0, 0.17, 0), (0, 1, 0))
+            self.assertLess(np.linalg.norm(hit.point(shell) - stud) * RADIUS, 0.001)
+            for t in (0.81, 2.762, 4.183, 5.94, 6.17):
+                hair = sway(t).vertices[:, :3]
+                self.assertGreater(np.linalg.norm(hair - stud, axis=1).min(), 0.093)
 
     def test_pendants_follow_gravity_and_scarf_lengths_are_constant(self):
         for t in (0, 0.83, 1.72, 2.19, 3.8, 4.494, 5.86, 6.21, 6.47, 7.498):
