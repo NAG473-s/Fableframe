@@ -25,6 +25,7 @@ the Apache license.
 | [examples/sliding_boot/](examples/sliding_boot/LICENSE) | The Sliding Boot character and prop models, alternate fittings and acting rehearsal, choreography, cameras, set, graphics, dialogue, sound mix and production scripts |
 | [examples/hay_bridge/](examples/hay_bridge/LICENSE) | The Bridge Upgrade ponies, wagons, mill, river, bridge, animation, cameras, graphics, dialogue, sound mix and production scripts |
 | [examples/firefly/](examples/firefly/LICENSE) | The Firefly character designs, models, garden, choreography, cameras, lighting and scene scripts |
+| [examples/sparring/](examples/sparring/LICENSE) | Sparring character and prop models, choreography, cameras, lighting, scene scripts and performance checks |
 | [films/](films/LICENSE) | Finished films and associated production media |
 
 The character models for these productions are defined directly in Python. The directory

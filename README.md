@@ -7,7 +7,7 @@ Fableframe is a scriptable 3D animation studio. An author writes a scene in Pyth
 The **Fableframe engine**, tools, tests and documentation are available under
 [Apache 2.0](LICENSE). The production material for [Test 663](examples/test663/LICENSE),
 [The Sliding Boot](examples/sliding_boot/LICENSE), [The Bridge Upgrade](examples/hay_bridge/LICENSE),
-[The Firefly](examples/firefly/LICENSE) and the [finished films](films/LICENSE)
+[The Firefly](examples/firefly/LICENSE), [Sparring](examples/sparring/LICENSE) and the [finished films](films/LICENSE)
 are separately reserved. See the
 [licensing guide](LICENSING.md) for the scope of each notice.
 
@@ -22,6 +22,25 @@ The 25.5-second short opens on the **Heal** button for 1.5 seconds before the fu
 Fableframe renders 612 frames at 1080 × 1920 and 24 fps. Each frame integrates 10 to 32 poses across the open shutter. The MP4 and lossless master use those frames and the same 48 kHz stereo mix.
 
 The code creates the characters, props, set and card reliefs procedurally. The cards use a rendered enamel flask, the king's portrait and an inlaid shield. The Block card covers the other card's target until the click. Screen graphics are composited after the 3D pass. The original instrumental score, two English voice performances and sound effects were generated with OpenAI Sound, then trimmed, timed and mixed into the included 48 kHz stereo WAV.
+
+### Sparring
+
+[Brin and King Mallow](examples/sparring/) rehearse a new six-shot duel.
+The 6.5-second performance is silent. The released cut of Test 663 stays
+unchanged. Brin reads the swing, gives ground under a block and counters.
+After a duck, Mallow checks the hammer before looking back at Brin.
+
+```bash
+uv run --frozen python -m examples.sparring.check
+uv run --frozen python -m fableframe examples.sparring renders/sparring.mp4 --size 360x640 --draft --jobs 4
+```
+
+The check samples 625 poses at 96 Hz, including the end mark. It tests eye
+lines, hand grips, wrist angles, foot placement and the two impact marks.
+It checks the actual triangles of the sword, hammer and shield against
+one another, the shield against its bracer and the hammer against Mallow’s
+face and beard. A tenth of a millimetre separates the rounded striking
+surfaces. Camera shake, sparks and both actors follow the same impact times.
 
 ## The Sliding Boot
 
