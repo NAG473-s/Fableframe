@@ -249,6 +249,29 @@ The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend i
 - Bind vertices to weighted joints with `skeleton.skin(mesh, weights)`, then call `deform(pose)`. Attach rigid equipment to `pose.matrix(joint)`.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
 
+### Walking with planted feet
+
+```python
+from fableframe import Walk, human_skeleton
+
+rig = human_skeleton(1.72)
+walk = Walk(rig, step=0.48, lift=0.07)
+
+
+def blocking(t):
+    distance = 1.12 * t
+    pose = walk.at(distance, origin=(-0.5, 1, 0), heading=22)
+    feet = walk.feet(distance, origin=(-0.5, 1, 0), heading=22)
+    return pose, feet["R"].contact
+```
+
+[Walk](fableframe/walk.py) takes metres along a straight, level path. One
+step advances half a cycle. The ankle rolls about the planted heel or toe.
+Both legs share a pelvis height constrained by their reach. Sample any frame
+independently, even in reverse. For each foot, `contact` is `"heel"`, `"flat"`,
+`"toe"` or `None` in the air. Use a distance curve to vary speed and pause
+during double support. Add upper-body acting after solving the walk.
+
 ## Rendering model
 
 The CPU renderer clips triangles at the near plane, interpolates attributes in perspective and tests each pixel against a depth buffer. Conservative 8 × 8 depth tiles let the rasterizer skip hidden surfaces. Two filtered shadow maps, screen-space occlusion, material shaders and optional local ray tracing light the scene. The ray hierarchy batches bounds and triangle tests where supported.

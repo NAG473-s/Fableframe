@@ -8,12 +8,14 @@ from .exposure import Exposure, StackedViews
 from .geometry import Material, Mesh, merge
 from .renderer import Camera, Lighting, develop, render
 from .skeleton import Joint, Pose, Skeleton, Skin
+from .walk import Foot, Walk
 
 __all__ = [
     "Anatomy",
     "Camera",
     "CameraTrack",
     "Exposure",
+    "Foot",
     "FrameRange",
     "Joint",
     "Lighting",
@@ -25,6 +27,7 @@ __all__ = [
     "Skin",
     "StackedViews",
     "Timeline",
+    "Walk",
     "develop",
     "human_skeleton",
     "merge",

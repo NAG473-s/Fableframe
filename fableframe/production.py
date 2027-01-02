@@ -136,6 +136,7 @@ class Take:
                 "renderer.py",
                 "geometry.py",
                 "biped.py",
+                "walk.py",
                 "skeleton.py",
                 "groom.py",
                 "effects.py",

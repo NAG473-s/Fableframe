@@ -112,6 +112,15 @@ class Pose:
             return m[:3, 3] + m[:3, :3] @ offset
         return m[:3, 3].copy()
 
+    def translate_root(self, delta):
+        """Shift the whole pose by a world-space displacement."""
+        offset = np.asarray(delta, float)
+        if offset.shape != (3,) or not np.isfinite(offset).all():
+            raise ValueError("Expected a finite three-dimensional displacement")
+        self.local[0, :3, 3] += offset
+        self.world[:, :3, 3] += offset
+        return self
+
     def turn(self, joint, rot):
         """Set a parent-relative Euler rotation in degrees."""
         i = self.skeleton.index[joint]
