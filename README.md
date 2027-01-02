@@ -296,6 +296,25 @@ independently, even in reverse. For each foot, `contact` is `"heel"`, `"flat"`,
 `"toe"` or `None` in the air. Use a distance curve to vary speed and pause
 during double support. Add upper-body acting after solving the walk.
 
+### Keeping a point on the skin
+
+Use a [surface pin](fableframe/contact.py) to attach a small prop to a
+triangle on a hand or costume. Cast once on the selected mesh in the
+contact pose. Keep its vertex order when you skin it or change its shape.
+
+```python
+from fableframe import SurfacePin
+
+pin = SurfacePin.cast(hand, fingertip, (0, 0, -1), reach=0.03)
+if pin is not None:
+    contact = pin.point(hand_in_next_pose)
+```
+
+The ray starts at `fingertip` in the same space as `hand`. It can hit
+either side. The closest hit within `reach` supplies the three vertex
+indices and their barycentric weights. The pin follows the original
+surface point as the mesh bends. Use a new pin for each new footfall.
+
 ### Face acting and dialogue
 
 ```python
