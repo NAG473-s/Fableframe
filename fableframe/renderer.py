@@ -7,7 +7,7 @@ import os
 import platform
 import subprocess
 import tempfile
-from ctypes import CDLL, POINTER, Structure, byref, c_float, c_int, c_void_p
+from ctypes import CDLL, POINTER, Structure, byref, c_double, c_float, c_int, c_void_p
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -83,6 +83,18 @@ def _load():
     compiled.render_hold.restype = c_int
     compiled.surface_contact.argtypes = [c_void_p, c_void_p, c_int] * 2 + [c_void_p]
     compiled.surface_contact.restype = c_int
+    compiled.surface_pins.argtypes = [
+        c_void_p,
+        c_void_p,
+        c_int,
+        c_void_p,
+        c_void_p,
+        c_double,
+        c_int,
+        c_void_p,
+        c_void_p,
+    ]
+    compiled.surface_pins.restype = c_int
     finish = compiled.develop_film
     finish.argtypes = [c_void_p, c_void_p, c_int]
     finish.restype = None

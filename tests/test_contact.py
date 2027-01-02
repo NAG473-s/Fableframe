@@ -75,6 +75,74 @@ class SurfacePinTests(unittest.TestCase):
             pin = SurfacePin.cast(sphere, (-size * 2, 0, 0), (1, 0, 0))
             np.testing.assert_allclose(pin.point(sphere), (-size, 0, 0), atol=1e-7 * size)
 
+    def test_batch_hits_both_sides_and_keeps_misses_in_order(self):
+        stack = merge([self.plane.place((0, 0, z)) for z in (-2, 4, 1)])
+        starts = [(0.8, 0.1, 0), (1.1, 0.1, 0), (0.25, 0.25, 4), (0.8, 0.25, -2.01)]
+        pins = SurfacePin.cast_many(stack, starts, (0, 0, 2), reach=1)
+        self.assertEqual(len(pins), 4)
+        self.assertIsNone(pins[1])
+        for i, z in [(0, 1), (2, 4), (3, -2)]:
+            pin = pins[i]
+            self.assertAlmostEqual(sum(pin.weights), 1)
+            np.testing.assert_allclose(pin.point(stack), (*starts[i][:2], z), atol=1e-14)
+        self.assertEqual(SurfacePin.cast_many(merge([]), starts, (0, 0, 1)), (None,) * 4)
+        self.assertFalse(SurfacePin.cast_many(stack, np.empty((0, 3)), (0, 1, 0)))
+
+    def test_batch_oblique_shared_edges_reach_and_ties(self):
+        vertices = np.tile(self.plane.vertices, (12, 1))
+        faces = np.vstack([self.plane.faces + 4 * i for i in range(12)])
+        block = Mesh(vertices, faces)
+        axis = np.array([2.5, 7, -1])
+        edge = np.linspace(0, 1, 17)
+        points = np.column_stack((edge, 1 - edge, np.zeros_like(edge)))
+        pins = SurfacePin.cast_many(block, points - axis, axis)
+        for pin, target in zip(pins, points, strict=True):
+            # Either side of the diagonal owns the point after the shear.
+            # Identical copies must always choose the very first layer.
+            self.assertLess(max(pin.triangle), 4)
+            self.assertEqual(pin.triangle, SurfacePin.cast(block, target - axis, axis).triangle)
+            np.testing.assert_allclose(pin.point(block), target, atol=1e-12)
+        for pin in SurfacePin.cast_many(block, points, (0, 0, 1), reach=0):
+            self.assertEqual(pin.triangle, (0, 1, 2))
+        for reach in (4.9999, 5):
+            (pin,) = SurfacePin.cast_many(block, [(4, 0, 3)], (-4, 0, -3), reach=reach)
+            self.assertEqual(pin is None, reach < 5)
+
+    def test_batch_matches_individual_queries_including_after_deformation(self):
+        rng = np.random.default_rng(763)
+        for scale in (1e-6, 1.0, 1e5):
+            sphere = ball((0, 0, 0), scale, "bf4e39", n=27)
+            next_pose = sphere.place((0.2, 0.7, -0.5), (23, -11, 5), (1.4, 0.71, 2))
+            starts = rng.standard_normal((83, 3)) * scale
+            axes = rng.standard_normal((83, 3)) - starts / scale
+            for reach in (1.1 * scale, inf):
+                pins = SurfacePin.cast_many(sphere, starts, axes, reach=reach)
+                for pin, origin, ray in zip(pins, starts, axes, strict=True):
+                    reference = SurfacePin.cast(sphere, origin, ray, reach=reach)
+                    if reference is None:
+                        self.assertIsNone(pin)
+                    else:
+                        self.assertEqual(pin.triangle, reference.triangle)
+                        np.testing.assert_allclose(pin.point(next_pose), reference.point(next_pose))
+
+    def test_bad_batches_and_degenerate_faces(self):
+        for starts, axis, reach in [
+            ([(1, 2)], (1, 2, 3), 1),
+            ([(1, 2, 3)], [(5, 6, 7), (0, 1, 1)], 1),
+            ([(nan, 2, 1)], (1, 0, 0), 1),
+            ([(0, 0, 0)], (1, inf, 3), 1),
+            ([(0, 0, 0)], (0, 0, 0), 1),
+            ([(1, 1, 0)], (0, 1, 1), -0.1),
+            ([(1, 1, 0)], (0, 1, 1), nan),
+        ]:
+            with self.assertRaises(ValueError):
+                SurfacePin.cast_many(self.plane, starts, axis, reach=reach)
+        bad = Mesh(self.plane.vertices, np.array([[0, 1, 4]], np.int32))
+        with self.assertRaises(ValueError):
+            SurfacePin.cast_many(bad, [(0, 0, 2)], (0, 0, -1))
+        line = Mesh(self.plane.vertices, np.array([[0, 1, 1]], np.int32))
+        self.assertEqual(SurfacePin.cast_many(line, [(0, 0, 2)], (0, 0, -1)), (None,))
+
 
 class SurfaceContactTests(unittest.TestCase):
     def setUp(self):

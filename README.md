@@ -547,6 +547,17 @@ either side. The closest hit within `reach` supplies the three vertex
 indices and their barycentric weights. The pin follows the original
 surface point as the mesh bends. Use a new pin for each new footfall.
 
+When binding a row of points, use a single native hierarchy for all the rays.
+
+```python
+roots = SurfacePin.cast_many(skin, follicle_starts, (0, 1, 0), reach=0.025)
+hairline = [pin.point(posed_skin) for pin in roots if pin is not None]
+```
+
+Pass an N × 3 array of origins and either one direction or one per point.
+The result keeps the input order, including a `None` for each miss.
+A short reach lets Fableframe skip triangles outside the whole group's bounds.
+
 ### Checking for contact between props
 
 ```python

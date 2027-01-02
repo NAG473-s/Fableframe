@@ -446,3 +446,18 @@ byte for byte every time. Runs shared the machine with another render.
 These measurements cover building the head mesh only. The skeleton,
 hair groom, clothing, scenery, lighting and movie export are outside
 the timed section.
+
+## Projecting a brow guide onto posed skin
+
+```bash
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m benchmarks.pins
+```
+
+[The pin benchmark](pins.py) projects 61 roots onto 122,880 face
+triangles with a shared ray direction. It checks all triangle indices
+and barycentric weights against 61 independent casts. On the Xeon
+Platinum 8573C, six alternating pairs gave a median CPU time of
+640.683 ms for individual Python casts and 1.860 ms for one native
+batch, including hierarchy construction and the Python pin objects.
+The factor of 344 applies solely to this binding step. Guide creation,
+the rest of the animation, rendering and encoding are outside the timer.

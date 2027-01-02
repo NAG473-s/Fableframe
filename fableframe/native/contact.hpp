@@ -181,4 +181,113 @@ inline bool intersects(Mesh a, Mesh b, Point &hit) {
     Tree r(b, l.nodes.front().box);
     return !r.nodes.empty() && l.meets(r, hit);
 }
+
+// Bind many short rays on the complete mesh. Clip before building the tree,
+// e.g. only keep the strip of the forehead covered by a row of brow roots.
+struct Ray {
+    Point origin, axis;
+    int k, i, j;
+    double slopeX, slopeY, limit;
+    int best = -1;
+    Point weights{};
+
+    Ray(const double *p, const double *v, double reach)
+        : origin{p[0], p[1], p[2]}, axis{v[0], v[1], v[2]}, k(0), limit(reach) {
+        for (int d = 1; d < 3; d++)
+            if (std::abs(axis[d]) > std::abs(axis[k]))
+                k = d;
+        i = (k + 1) % 3;
+        j = (k + 2) % 3;
+        // Preserve the original ratios at exact edges. Normalizing first
+        // changes 3/4 to .6/.8 and can move a ray just outside a vertex.
+        slopeX = axis[i] / axis[k];
+        slopeY = axis[j] / axis[k];
+        double main = std::copysign(1 / std::sqrt(1 + slopeX * slopeX + slopeY * slopeY), axis[k]);
+        axis[k] = main;
+        axis[i] = main * slopeX;
+        axis[j] = main * slopeY;
+    }
+    bool meets(const Box &box) const {
+        double enter = 0, leave = limit;
+        for (int d = 0; d < 3; d++) {
+            if (axis[d] == 0) {
+                if (origin[d] < box.low[d] || origin[d] > box.high[d])
+                    return false;
+                continue;
+            }
+            double a = (box.low[d] - origin[d]) / axis[d];
+            double b = (box.high[d] - origin[d]) / axis[d];
+            if (a > b)
+                std::swap(a, b);
+            enter = std::max(enter, a);
+            leave = std::min(leave, b);
+        }
+        // Keep shared vertices and grazing rays for the exact face test.
+        return enter <= leave || (leave >= 0 && enter <= leave * (1 + 1e-14));
+    }
+    void test(const Mesh &mesh, int face) {
+        // Shear around the dominant component, as in SurfacePin.cast. Each
+        // shared edge is evaluated with identical operands from either face.
+        Point x, y, t;
+        for (int d = 0; d < 3; ++d) {
+            Point p = mesh.vertex(face + d) - origin;
+            x[d] = p[i] - p[k] * slopeX;
+            y[d] = p[j] - p[k] * slopeY;
+            t[d] = p[k] / axis[k];
+        }
+        Point w = cross(x, y);
+        if (std::min({w[0], w[1], w[2]}) < 0 && std::max({w[0], w[1], w[2]}) > 0)
+            return;
+        double area = w[0] + w[1] + w[2];
+        if (!area)
+            return;
+        for (double &a : w)
+            a /= area;
+        double depth = dot(w, t);
+        if (depth >= 0 && depth <= limit && (depth < limit || best < 0 || face < best)) {
+            limit = depth;
+            best = face;
+            weights = w;
+        }
+    }
+    void visit(const Tree &tree, int index = 0) {
+        const auto &node = tree.nodes[index];
+        if (!meets(node.box))
+            return;
+        if (node.left >= 0) {
+            visit(tree, node.left);
+            visit(tree, node.right);
+        } else {
+            for (int e = node.first; e < node.last; ++e)
+                test(tree.mesh, tree.entries[e].index);
+        }
+    }
+};
+
+inline void cast(Mesh mesh, const double *starts, const double *axes, double reach, int rays,
+                 int32_t *indices, double *weights) {
+    if (!rays || !mesh.count)
+        return;
+    Box clip({starts[0], starts[1], starts[2]});
+    for (int n = 0; n < rays; ++n) {
+        Ray ray(starts + n * 3ULL, axes + n * 3ULL, reach);
+        clip.add(ray.origin);
+        Point end = ray.origin;
+        for (int d = 0; d < 3; ++d)
+            if (ray.axis[d] != 0)
+                end[d] += ray.axis[d] * (reach * (1 + 1e-14));
+        clip.add(end);
+    }
+    Tree tree(mesh, clip);
+    if (tree.nodes.empty())
+        return;
+    for (int n = 0; n < rays; ++n) {
+        Ray ray(starts + n * 3ULL, axes + n * 3ULL, reach);
+        ray.visit(tree);
+        if (ray.best >= 0) {
+            indices[n] = ray.best / 3;
+            std::copy(ray.weights.begin(), ray.weights.end(), weights + n * 3ULL);
+        }
+    }
+}
 } // namespace contact

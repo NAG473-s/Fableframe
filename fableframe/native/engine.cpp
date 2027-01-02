@@ -258,3 +258,14 @@ extern "C" int surface_contact(const double *a, const int32_t *fa, int na, const
         return -1;
     }
 }
+
+extern "C" int surface_pins(const double *vertices, const int32_t *faces, int count,
+                            const double *starts, const double *axes, double reach, int rays,
+                            int32_t *indices, double *weights) {
+    try {
+        contact::cast({vertices, faces, count}, starts, axes, reach, rays, indices, weights);
+        return 0;
+    } catch (const std::exception &) {
+        return -1;
+    }
+}

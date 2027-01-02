@@ -58,6 +58,53 @@ class SurfacePin:
         hit = valid[np.argmin(depths[valid])]
         return cls(tuple(map(int, mesh.faces[indices[hit]])), tuple(map(float, weights[hit])))
 
+    @classmethod
+    def cast_many(cls, mesh: Mesh, origins, direction, *, reach=inf):
+        """Bind one ray per origin, in order. A miss returns None in that slot.
+
+        Pass N x 3 points and either a common direction or N x 3 directions.
+        One hierarchy serves the whole group. A short reach in scene units
+        avoids building bounds for remote triangles.
+        """
+        from .renderer import _load
+
+        starts = np.require(origins, dtype=np.float64, requirements=["C", "A"])
+        axes = np.asarray(direction, dtype=np.float64)
+        if starts.ndim != 2 or starts.shape[1] != 3 or len(starts) > np.iinfo(np.int32).max:
+            raise ValueError("Expected N x 3 origins")
+        if axes.shape not in ((3,), starts.shape):
+            raise ValueError("Expected one 3D direction or one per origin")
+        if not np.isfinite(starts).all() or not np.isfinite(axes).all():
+            raise ValueError("Rays need finite origins and directions")
+        if not np.isscalar(reach) or not float(reach) >= 0:
+            raise ValueError("Reach must be nonnegative")
+        if np.any(~np.any(axes, axis=-1)):
+            raise ValueError("Directions must be nonzero")
+        axes = np.require(np.broadcast_to(axes, starts.shape), requirements=["C", "A"])
+        vertices, faces = _packed(mesh)
+        n = len(starts)
+        if not n or not len(faces):
+            return (None,) * n
+        indices = np.full(n, -1, np.int32)
+        weights = np.empty((n, 3), np.float64)
+        status = _load().surface_pins(
+            vertices.ctypes.data,
+            faces.ctypes.data,
+            len(faces),
+            starts.ctypes.data,
+            axes.ctypes.data,
+            float(reach),
+            n,
+            indices.ctypes.data,
+            weights.ctypes.data,
+        )
+        if status < 0:
+            raise RuntimeError("Cannot build surface pin hierarchy")
+        return tuple(
+            cls(tuple(map(int, faces[index])), tuple(map(float, w))) if index >= 0 else None
+            for index, w in zip(indices.tolist(), weights, strict=True)
+        )
+
     def point(self, mesh: Mesh):
         """Follow the original triangle on any deformation with the same vertex order."""
         return self.weights @ mesh.vertices[list(self.triangle), :3]
