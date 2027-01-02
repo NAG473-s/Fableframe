@@ -465,7 +465,7 @@ def pendant_frame(head, side, t):
 @lru_cache(maxsize=1)
 def curls():
     rng = np.random.default_rng(818)
-    parts = [ball((0, 0.216, 0.326), (0.972, 0.966, 0.982), "572030", M.HAIR, n=72)]
+    parts = [ball((0, 0.19, 0.26), (0.941, 0.879, 0.995), "491d22", M.HAIR, n=72)]
     colors = ("703027", "6b2725", "69221f", "913626", "85281d", "772417")
 
     def curl(path, width, normal=(0, -1, 0), twist=0.5, flat=0.77):
@@ -491,11 +491,14 @@ def curls():
         span = rng.uniform(0.978, 1.14)
         count = 10
         t = np.linspace(0, 1, count)
-        phi = theta + 0.33 * (1 - t) + 0.089 * np.sin(t * 9 + j * 2)
-        r = span * (0.37 + 0.59 * np.sin(t * 2.15)) + 0.055 * np.sin(t * 17 + j)
-        z = 1.16 - t**1.45 * rng.uniform(1.63, 2.1)
-        path = xyz(r * np.sin(phi), 0.035 - r * np.cos(phi), z)
-        curl(path, rng.uniform(0.15, 0.229), (np.sin(theta), -np.cos(theta), 0), 3.2)
+        # Comb over the occipital curve before tapering in at the nape.
+        back = np.clip(-np.cos(theta), 0, 1)
+        phi = theta + 0.37 * (1 - t) + 0.081 * np.sin(t * 9 + j * 2)
+        r = span * (0.36 + 0.619 * np.sin(t * 2.39)) + 0.039 * np.sin(t * 17 + j)
+        r += 0.129 * back * np.sin(t * np.pi * 0.83)
+        z = 1.145 - t**1.37 * rng.uniform(1.59, 2.013)
+        path = xyz(r * np.sin(phi), 0.075 - r * np.cos(phi), z)
+        curl(path, rng.uniform(0.168, 0.248), (np.sin(theta), -np.cos(theta), 0), 2.47, 0.724)
     for side in (-1, 1):
         curl(
             [
@@ -550,8 +553,34 @@ def curls():
             0.152 - j * 0.014,
             twist=2.3,
         )
+    # Shorter locks tuck under the longer ones at the nape. Stagger
+    # their seams and vary each tip instead of exposing the scalp.
+    for i, phi in enumerate(np.linspace(-1.11, 1.11, 13)):
+        v = np.linspace(0, 1, 13)
+        inset = np.sin(np.pi * v)
+        u = phi + 0.088 * np.sin(v * 7.6 + i * 0.67) * inset - 0.17 * v
+        r = 0.854 + 0.194 * np.sin(v * 4.034) + 0.033 * np.cos(8.4 * v + i)
+        z = 0.713 - v * (1.39 + 0.096 * np.sin(3.43 * i + 1.7))
+        path = xyz(r * np.sin(u) * 0.953, 0.085 + r * np.cos(u), z)
+        curl(path, 0.164 + 0.027 * np.sin(2.8 * i), (np.sin(phi), np.cos(phi), 0), 1.272, 0.53)
     # A teal band and a brass, four-point compass pin.
-    parts.append(hoop((0, 0.164, 0.494), (1.068, 1.013), 0.079, "0f8180", M.FABRIC, rot=(49, 0, 0)))
+    # A narrow band over the crown. Close both ends inside the hair
+    # behind the ears so no disconnected fragments poke through the back.
+    band_path = [
+        (-0.826, -0.256, -0.127),
+        (-0.997, -0.243, 0.159),
+        (-1.032, -0.019, 0.532),
+        (-0.903, 0.19, 0.942),
+        (-0.599, 0.31, 1.187),
+        (-0.25, 0.344, 1.317),
+        (0.14, 0.345, 1.348),
+        (0.517, 0.318, 1.236),
+        (0.887, 0.174, 0.991),
+        (1.034, 0.04, 0.59),
+        (1.067, -0.136, 0.238),
+        (0.811, -0.235, -0.154),
+    ]
+    parts.append(tube(band_path, 0.081, "188388", M.FABRIC, n=17, steps=69, up=(0, 1, 0), flat=0.76))
     coin = (-0.706, -0.869, 0.64)
     parts.append(ball(coin, (0.161, 0.052, 0.161), "e99536", M.METAL, n=32))
     parts.append(ball((-0.706, -0.91, 0.64), (0.125, 0.038, 0.125), "0b5260", M.METAL, n=32))
