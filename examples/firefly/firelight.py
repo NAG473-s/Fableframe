@@ -7,13 +7,13 @@ from math import sin, tau
 import numpy as np
 
 from fableframe import Lamp, SurfacePin, blackbody, merge
-from fableframe.animation import curve, ease
+from fableframe.animation import ease
 from fableframe.effects import halos
 from fableframe.geometry import Material as M
 from fableframe.geometry import ball, hoop, rgb, surface, transform, tube, tubes, xyz
 
-from .costume import palm
-from .performance import LANDING, LAUNCH, PERCH, hand_angle
+from .hands import PERCH, palm
+from .performance import LANDING, LAUNCH, UP
 
 BRASS = "b05c20"
 SHELL = "06414a"
@@ -77,7 +77,6 @@ STEPS = (
     ((4.66, 4.84, -42), (5.08, 5.26, -60), (5.48, 5.61, -66), (5.83, 5.94, -46)),
 )
 LEGS = [(s, j) for s in (-1, 1) for j in (-1, 0, 1)]
-UP = transform(rot=(90, 0, 0))[:3, :3]
 
 
 @lru_cache(maxsize=10)
@@ -136,41 +135,8 @@ def legs(actor, t, axes):
 
 
 def lantern(a, t, camera):
-    # Rotate the insect with the supporting hand. Compose its own pitch and yaw
-    # without inheriting the wrist's downward bind direction.
-    roll = curve(
-        t,
-        (0, -9),
-        (0.65, 10),
-        (1.72, -15),
-        (2.51, 13),
-        (3.4, -12),
-        (4.14, 0),
-        (LAUNCH, 0),
-        (6.38, 21),
-        (7.2, -11),
-    )
-    yaw = curve(
-        t,
-        (0, 81),
-        (1.1, 47),
-        (1.8, -18),
-        (2.23, -73),
-        (3.15, -46),
-        (3.84, -7),
-        (LANDING, -23),
-        (4.78, -36),
-        (5.62, -66),
-        (LAUNCH, -46),
-        (6.27, 16),
-        (6.87, -58),
-        (7.45, -121),
-    )
-    pitch = -5 - a.flight * (12 + 5 * sin(t * 13))
+    axes = a.axes
     angle = 59 + 4 * sin(7 * t) + a.flight * (51 * sin(tau * 8.15 * t) - 39)
-    # Once the hand is fully extended, follow the actual rig.
-    wrist = a.pose.matrix("wrist.L") if t >= 3.54 else transform(rot=hand_angle(t))
-    axes = wrist[:3, :3] @ UP @ transform(rot=(pitch, roll, yaw))[:3, :3]
     legs_mesh, footprints = legs(a, t, axes)
     parts = [
         legs_mesh,

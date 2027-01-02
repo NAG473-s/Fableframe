@@ -155,7 +155,9 @@ shot 4 for the shift in focus from the insect to her eyes.
   into a two-arm reach. Both soles settle before Mira leans in. Lumbar,
   thoracic and cervical joints share the turn. Her right fingertips rest on
   a satchel that swings from the belt with the thigh. The gaze leads the
-  head, slips down to the waiting palm and returns to the insect.
+  head. Both eyes converge on a [point on her palm](examples/firefly/hands.py)
+  before picking up the insect again. Smaller glances follow the shell,
+  wing base and light as they turn with the beetle.
   Mira holds her breath as it lands. Her shoulders, head and palm respond
   to her breathing at slightly different times. The wrist arcs out beside
   her cheek on takeoff, leaving the eyes and smile clear of the fingertips.
@@ -168,7 +170,7 @@ shot 4 for the shift in focus from the insect to her eyes.
   tongue and recessed mouth become visible as the jaw opens. A continuous
   neck surface joins the jaw to the collar as the last camera rises with
   the firefly.
-  [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
+- [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
   shoulder girdle and hips. Each sleeve bends as a single piece, gathering
   on the inside of the elbow. Individual finger cues ripple through the hand
   as the beetle settles. Spring tracks drive the loose hair, hanging

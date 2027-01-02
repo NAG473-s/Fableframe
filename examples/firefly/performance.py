@@ -6,11 +6,12 @@ from math import cos, sin, tau
 
 import numpy as np
 
-from fableframe import Anatomy, Expression, Mouth, SpringTrack, VisemeTrack, Walk
+from fableframe import Anatomy, Expression, GazeTrack, Mouth, SpringTrack, VisemeTrack, Walk
 from fableframe.animation import blink, curve, ease
 from fableframe.biped import FINGERS, fingers
 from fableframe.geometry import transform
 
+from .hands import PERCH, landing_patch
 from .portrait import EYES, RADIUS
 
 RIG = Anatomy(
@@ -31,10 +32,9 @@ RIG = Anatomy(
 ).skeleton()
 WALK = Walk(RIG, step=0.41, lift=0.071)
 REST = 4.1 * WALK.step
+EXTENDED = 2.927
 LANDING = 4.32
 LAUNCH = 5.96
-# Target of the abdomen above the local hand surface.
-PERCH = (0, -0.0338, -0.070)
 
 
 def hand_angle(t):
@@ -112,6 +112,7 @@ class Acting:
     pose: object
     face: Expression
     bug: np.ndarray
+    axes: np.ndarray
     palm: np.ndarray
     distance: float
     pulse: float
@@ -121,6 +122,83 @@ class Acting:
     @property
     def eyes(self):
         return self.pose.point("head", (0, -RADIUS * 0.926, -RADIUS * 0.042))
+
+
+UP = transform(rot=(90, 0, 0))[:3, :3]
+
+
+def beetle_axes(pose, t, flight):
+    # Rotate the insect with the supporting hand. Compose its own pitch and yaw
+    # without inheriting the wrist's downward bind direction.
+    roll = curve(
+        t,
+        (0, -9),
+        (0.65, 10),
+        (1.72, -15),
+        (2.51, 13),
+        (3.4, -12),
+        (4.14, 0),
+        (LAUNCH, 0),
+        (6.38, 21),
+        (7.2, -11),
+    )
+    yaw = curve(
+        t,
+        (0, 81),
+        (1.1, 47),
+        (1.8, -18),
+        (2.23, -73),
+        (3.15, -46),
+        (3.84, -7),
+        (LANDING, -23),
+        (4.78, -36),
+        (5.62, -66),
+        (LAUNCH, -46),
+        (6.27, 16),
+        (6.87, -58),
+        (7.45, -121),
+    )
+    pitch = -5 - flight * (12 + 5 * sin(t * 13))
+    # Once the hand is fully extended, follow the actual rig.
+    wrist = pose.matrix("wrist.L") if t >= EXTENDED else transform(rot=hand_angle(t))
+    return wrist[:3, :3] @ UP @ transform(rot=(pitch, roll, yaw))[:3, :3]
+
+
+# Mira checks the path, notices the airborne glint, then checks the
+# landing site on her own palm. The shorter looks follow details of
+# the shell as the insect turns in place. Times are arrivals in seconds.
+ATTENTION = GazeTrack(
+    (0.0, "tree"),
+    (0.493, "path", 0.064),
+    (0.906, "shell", 0.129),
+    (1.322, "light", 0.045),
+    (1.946, "shell", 0.046),
+    (2.342, "wing", 0.042),
+    (2.767, "palm", 0.129),
+    (3.015, "shell", 0.159),
+    (3.496, "light", 0.047),
+    (4.209, "wing", 0.044),
+    (4.57, "shell", 0.039),
+    (4.93, "light", 0.047),
+    (5.389, "wing", 0.05),
+    (5.827, "shell", 0.044),
+    (6.097, "light", 0.048),
+    (6.788, "shell", 0.05),
+)
+
+
+def watch(pose, t, bug, axes):
+    """Fixate a common point with both eyes, including changes in depth."""
+    center = (pose.point("eye.R") + pose.point("eye.L")) / 2
+    targets = {
+        "tree": (-0.5, -2.104, 1.606),
+        "path": (-0.218, -2.718, 1.238),
+        "shell": bug + axes @ (0.0007, -0.0015, 0.0008),
+        "light": bug + axes @ (0.0002, 0.0023, -0.0003),
+        "wing": bug + axes @ (-0.0019, -0.0003, 0.0013),
+        "palm": pose.point("wrist.L", landing_patch()),
+    }
+    return ATTENTION.at(t, center, targets)
 
 
 def offer(pose, t, lift):
@@ -205,7 +283,9 @@ def rest_hand(pose, t, settle):
 def performance(t):
     # The feet are in double support when the traveller stops.
     distance = curve(t, (-0.29, -0.263), (0, 0), (1.2, 1.103), (1.77, 1.54), (2.28, REST))
-    raise_arm = ease(t, 1.58, 3.54)
+    # Bring the palm into view before the glance. Rotate the forearm
+    # as the elbow opens so the hand reaches its mark without a wrist flick.
+    raise_arm = ease(t, 1.58, EXTENDED)
     inhale = respiration(t)
     # Shoulder rise trails the ribs. Tiny delays let the neck and hand
     # cushion the impulse without adding a separate repeating idle loop.
@@ -261,9 +341,11 @@ def performance(t):
         (3.19, 9.5),
         (3.58, 21),
         (3.844, 26.4),
-        (4.326, 16),
-        (5.07, 12),
-        (5.72, 13.72),
+        (4.326, 15.1),
+        (4.843, 16.97),
+        (5.134, 18.16),
+        (5.452, 19.27),
+        (5.72, 16.67),
         (6.37, 18),
         (6.87, 2),
         (7.5, -24),
@@ -274,7 +356,9 @@ def performance(t):
         (0.89, 2),
         (1.44, -7),
         (2.36, 1),
-        (2.79, 3.2),
+        (2.64, 2.1),
+        (2.805, 10.403),
+        (3.022, -8.55),
         (3.12, -9.5),
         (3.34, -6.5),
         (3.86, 4.1),
@@ -333,11 +417,12 @@ def performance(t):
         goal = curve(
             t,
             (1.58, (0.33, -0.24, 0.94)),
-            (2.91, (0.243, -0.41, 1.16)),
+            (2.777, (0.226, -0.418, 1.239)),
+            (3.031, (0.232, -0.409, 1.223)),
             (3.94, (0.234, -0.395, 1.218)),
             (4.44, (0.218, -0.381, 1.201)),
-            (5.24, (0.175, -0.373, 1.266)),
-            (5.807, (0.190, -0.36, 1.237)),
+            (5.24, (0.188, -0.374, 1.261)),
+            (5.807, (0.199, -0.36, 1.232)),
             (6.12, (0.245, -0.37, 1.323)),
             (6.29, (0.267, -0.37, 1.39)),
             (7.04, (0.275, -0.316, 1.286)),
@@ -357,7 +442,9 @@ def performance(t):
         pose.orient("wrist.L", end, weight=raise_arm)
         # Open the elbow before turning the palm up. Rotate around the line
         # to the wrist so the landing point and the insect stay in place.
-        swivel = curve(t, (2.31, 0), (2.94, 15), (3.4, 8), (4.39, 5), (5.38, 1), (6.28, 13), (7.5, 6))
+        swivel = curve(
+            t, (2.15, 0), (2.597, 21.97), (3.4, 8), (4.39, 5), (5.38, 1), (6.28, 13), (7.5, 6)
+        )
         pose.swivel("shoulder.L", "elbow.L", "wrist.L", swivel)
     offer(pose, t, raise_arm)
     # Forearm roll follows the rotation of the hand. Isolate pronation
@@ -473,13 +560,7 @@ def performance(t):
         squint=squint,
         flare=flare,
     )
-    # Eyes acquire the new target first. Break the pursuit briefly to
-    # glance at the open palm and refocus just before contact.
-    target = pose.point("head", (0.052 * sin(5 * t), -2, -0.12))
-    target += (bug - target) * ease(t, 0.769, 0.936)
-    glance = ease(t, 2.638, 2.767) * (1 - ease(t, 2.899, 3.015))
-    target += (palm - target) * 0.347 * glance
-    target += np.array([0.0021 * sin(18 * t), 0.0015 * cos(24 * t), 0.0017 * sin(13 * t + 0.43)])
-    face.apply(pose, target)
+    axes = beetle_axes(pose, t, flight)
+    face.apply(pose, watch(pose, t, bug, axes))
     pulse = 0.9 + 0.107 * sin(10 * t) + 0.18 * (1 - flight) + 0.37 * ease(t, 5.77, 6.28)
-    return Acting(pose, face, bug, palm, distance, pulse, flight, plant)
+    return Acting(pose, face, bug, axes, palm, distance, pulse, flight, plant)

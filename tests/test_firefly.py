@@ -16,12 +16,11 @@ from examples.firefly.costume import (
     boot,
     coat,
     cuff_frame,
-    hand,
-    palm,
     ribbon,
     satchel_frame,
 )
 from examples.firefly.firelight import legs, tripod
+from examples.firefly.hands import PERCH, hand, landing_patch, palm
 from examples.firefly.performance import (
     LANDING,
     LAUNCH,
@@ -95,6 +94,41 @@ class FireflyTests(unittest.TestCase):
                         np.cos(np.deg2rad(1)),
                         (i, side),
                     )
+
+    def test_she_checks_the_actual_landing_spot_with_both_eyes(self):
+        pin = SurfacePin.cast(palm(1), PERCH, (0, 1, 0), reach=0.034)
+        np.testing.assert_allclose(pin.point(palm(1)), landing_patch(), atol=1e-8)
+        for t in (2.767, 2.79, 2.81, 2.839, 2.856):
+            a = performance(t)
+            site = a.pose.point("wrist.L", landing_patch())
+            # The hand is already high enough to be in the frame and the
+            # beetle is still well above the fingers.
+            self.assertGreater(a.bug[2] - site[2], 0.21)
+            uv = project(study.camera_at(t, a), [site], study.SIZE)[0, :2] / study.SIZE
+            self.assertTrue(((uv > 0.18) & (uv < 0.82)).all())
+            for sign in "LR":
+                eye = a.pose.matrix("eye." + sign)
+                toward = site - eye[:3, 3]
+                np.testing.assert_allclose(-eye[:3, 1], toward / np.linalg.norm(toward), atol=1e-6)
+
+    def test_short_fixations_follow_the_beetle_through_its_turn(self):
+        # Recover each sightline in the same rotating space used by the
+        # lantern mesh. Check both the hold and the shift to the other side.
+        for t, spot in (
+            (4.791, (0.7, -1.5, 0.8)),
+            (4.956, (0.2, 2.3, -0.3)),
+            (5.210, (0.2, 2.3, -0.3)),
+            (5.410, (-1.9, -0.3, 1.3)),
+            (5.743, (-1.9, -0.3, 1.3)),
+            (5.854, (0.7, -1.5, 0.8)),
+        ):
+            a = performance(t)
+            for sign in "LR":
+                eye = a.pose.matrix("eye." + sign)
+                direction = a.axes.T @ -eye[:3, 1]
+                origin = a.axes.T @ (eye[:3, 3] - a.bug) * 1000
+                miss = np.linalg.norm(np.cross(direction, spot - origin))
+                self.assertLess(miss, 0.001, (t, sign))
 
     def test_face_is_closed_at_the_edges_and_both_lids_cover_the_iris(self):
         for t in (0.0, 1.64, 3.2, 5.3, 5.937, 6.03):

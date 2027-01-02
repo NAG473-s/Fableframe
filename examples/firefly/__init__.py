@@ -14,7 +14,7 @@ from .performance import performance
 
 FPS = 24
 SIZE = (1080, 1920)
-SOURCES = ("costume.py", "portrait.py", "performance.py", "firelight.py", "garden.py")
+SOURCES = ("costume.py", "hands.py", "portrait.py", "performance.py", "firelight.py", "garden.py")
 EDIT = Timeline(
     Shot("The path", 1.75, 0),
     Shot("Invitation", 1.625, 1.75),
