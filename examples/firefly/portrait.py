@@ -85,7 +85,7 @@ def tint(x, z):
     return mix(base, rgb("b2503a"), 0.284 * bump(u, z, 0.15, -0.328, 0.043, 0.024))
 
 
-def sculpt(smile=0, drop=0):
+def sculpt(smile=0, drop=0, *, freckles=763):
     # Place extra vertices only in the face chart.
     a = LONGITUDE[None]
     latitude = np.interp(np.arange(193), [0, 42, 128, 192], [-np.pi / 2, -0.55, 0.078, np.pi / 2])[
@@ -98,7 +98,7 @@ def sculpt(smile=0, drop=0):
     color = tint(x, z)
     # Freckles belong to the deforming cheek. Bake the pigment into the front
     # chart so it can never float, wink out or shadow the face as the jaw turns.
-    rng = np.random.default_rng(763)
+    rng = np.random.default_rng(freckles)
     patch = (np.abs(a) < 1.02) & (z > -0.45) & (z < -0.11)
     u, v = x[patch], np.broadcast_to(z, x.shape)[patch]
     shade = np.zeros_like(u)
@@ -113,9 +113,13 @@ def sculpt(smile=0, drop=0):
     return surface(xyz(x, y, z - 0.083 * drop * jaw), color, M.SKIN, closed=True)
 
 
-@lru_cache(maxsize=1)
-def shapes():
-    return BlendShapes(sculpt(), smile=sculpt(1), open=sculpt(drop=1))
+@lru_cache(maxsize=3)
+def shapes(freckles=763):
+    return BlendShapes(
+        sculpt(freckles=freckles),
+        smile=sculpt(1, freckles=freckles),
+        open=sculpt(drop=1, freckles=freckles),
+    )
 
 
 def eye(skin, side, gaze, blink, raised, smile, constriction=0):
@@ -750,7 +754,7 @@ def sway(t):
     return Mesh(v, model.faces)
 
 
-def throat(skin, pose):
+def throat(skin, pose, radius=RADIUS):
     # Reuse the lower latitude rings for the underside of the jaw and
     # the neck. Each ring is sewn to its neighbour in the same skin grid.
     # Work in head space so the upper rim includes the animated jaw drop.
@@ -773,7 +777,7 @@ def throat(skin, pose):
     neck = pose.matrix("chest")
     neck[:3, 3] = pose.point("neck")
     frame = head[:3, :3].T @ neck[:3, :3]
-    origin = (neck[:3, 3] - head[:3, 3]) @ head[:3, :3] / RADIUS
+    origin = (neck[:3, 3] - head[:3, 3]) @ head[:3, :3] / radius
     # The chin faces forward of the throat. Reparameterize each meridian
     # so the back of the jaw can open wider as it runs into the nape.
     a = angle - 0.183 * np.sin(angle)
@@ -785,8 +789,8 @@ def throat(skin, pose):
     # for the broad base and the head frame for the tangent of the jaw.
     base = xyz(0.082 * s, -0.067 * c - 0.01, -0.089)
     column = xyz(0.052 * s, -0.054 * c + 0.004, -0.025)
-    base = base @ frame.T / RADIUS + origin
-    column = column @ frame.T / RADIUS + origin
+    base = base @ frame.T / radius + origin
+    column = column @ frame.T / radius + origin
     tangent = normalize(rim - grid[start + 1, :, :3])
     jaw = rim + tangent * (0.171 + front * 0.139 - back * 0.091)[:, None]
     # Guide the submental curve inward before it turns down into the neck.

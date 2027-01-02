@@ -413,7 +413,7 @@ def shoulder(king, side):
 
 
 @lru_cache
-def tunic(king):
+def tunic(king, *, with_neck=True):
     """Cloth over the rib cage and hips, bound along the articulated spine."""
     body, sk = (MALLOW, KING) if king else (BRIN, KNIGHT)
     if king:
@@ -466,7 +466,7 @@ def tunic(king):
         VIOLET if king else "db835b",
         M.SKIN,
     )
-    mesh = merge([cloth, neck])
+    mesh = merge([cloth, neck]) if with_neck else cloth
     marks = [
         (sk.bind[sk.index[j], 2], j) for j in ("pelvis", "L3", "T11", "chest", "T3", "C6", "C2", "head")
     ]

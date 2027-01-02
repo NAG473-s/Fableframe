@@ -35,6 +35,32 @@ The [motion script](examples/sliding_boot/motion.py) drives both rigs from one c
 
 The film runs for 25.5 seconds at 1080 × 1920 and 24 fps. Its English narration, original score, ambience and effects were generated with OpenAI Sound and mixed in stereo at 48 kHz. The puzzle was inspired by [Matthew Lawson’s game development test](https://x.com/MatthewLaw96717/status/2139099695301763277).
 
+### Brin and Tavi in close-up
+
+In a separate [4.75-second acting rehearsal](examples/sliding_boot/rehearsal.py)
+Brin glances across the yard. Tavi notices, raises an eyebrow, then breaks
+into a grin. A second later they are back on guard. The original film and
+its performance stay available under `examples.sliding_boot`.
+
+The [new fittings](examples/sliding_boot/players.py) keep the two knights'
+colours and equipment. Brin has a tapered jaw, a longer bridge and chestnut
+waves. Tavi is taller and has a wider jaw, a different eye shape and short
+coils tucked beneath the helmet. They share Mira's lid and lip construction.
+The two faces use different rest shapes and freckle patterns. Each follows
+moving points on the other actor's face, with independently timed blinks,
+breathing, lip closures and laughs.
+
+```bash
+uv run --frozen python -m fableframe examples.sliding_boot.rehearsal renders/rehearsal.mp4 --size 360x640 --draft --jobs 4
+```
+
+To use an existing sword drill, call `players.player(motion.strike(t, second),
+second)` followed by `players.model(knight, t)`. Use the same `second` flag
+for both calls that choose a player. The feet and hilt orientation transfer
+to the new skeleton. Recheck the camera and sword tip for each new build.
+The two taller rigs have different reaches. Keep the matching original rigs
+for the side-by-side timing puzzle.
+
 ## The Bridge Upgrade
 
 [Watch the finished short](films/The-Bridge-Upgrade.mp4) · [Shorts cover](films/The-Bridge-Upgrade-Cover.jpg) · [English subtitles](examples/hay_bridge/The-Bridge-Upgrade.en.srt)
