@@ -18,9 +18,9 @@ from fableframe.geometry import (
     surface,
     transform,
     tube,
-    tubes,
     xyz,
 )
+from fableframe.groom import frames
 
 from .performance import RIG
 from .portrait import SKIN, portrait
@@ -351,9 +351,9 @@ def palm(side):
             (0, 0.030, 0.023),
             (0.023, 0.031, 0.023),
         ],
-        40,
+        67,
     ).T[:, :, None]
-    theta = np.linspace(-np.pi, np.pi, 65)[None]
+    theta = np.linspace(-np.pi, np.pi, 113)[None]
     x = rx * np.sin(theta)
     y = -ry * np.cos(theta)
     u = side * x
@@ -371,58 +371,111 @@ def palm(side):
     )
     fold += 0.6 * np.exp(-(((v - 0.005 + u * 0.039) / 0.001) ** 2))
     y += 0.00054 * fold * inside
-    base = rgb(SKIN) + inside[..., None] * np.array([0.193, 0.103, 0.071])
+    # Blend thumb web into the heel of the hand. Low ridges follow the
+    # metacarpals over the back of the hand as far as the wrist.
+    web = np.exp(-(((u - 0.039) / 0.012) ** 2 + ((v - 0.042) / 0.025) ** 2))
+    x += 0.0071 * side * web
+    y -= 0.011 * web
+    tendons = sum(
+        np.exp(-(((u - lane * (0.012 + v * 0.123)) / 0.00473) ** 2)) for lane in (-1.5, -0.5, 0.5, 1.5)
+    )
+    tendons *= np.exp(-(((v - 0.043) / 0.030) ** 2))
+    y += 0.00155 * tendons * np.maximum(0, -np.cos(theta))
+    base = rgb(SKIN) + inside[..., None] * np.array([0.137, 0.081, 0.052])
+    base = base + (edge + web + muscle)[..., None] * np.array([0.038, -0.018, -0.009])
     tint = base * (1 - 0.23 * fold[..., None] * inside[..., None])
     return surface(xyz(x, y, z), tint, M.SKIN, closed=True)
 
 
 @lru_cache(maxsize=1)
 def nail():
-    u = np.linspace(-1, 1, 16)[None]
+    u = np.linspace(-1, 1, 21)[None]
     v = np.linspace(0, 1, 19)[:, None]
-    x = u * (0.64 - 0.12 * (1 - v) ** 3)
-    y = 0.78 + 0.29 * (1 - u * u) - 0.17 * (v - 0.5) ** 2
-    z = 1.77 - 1.7 * v + 0.19 * u * u * (2 * v - 1)
-    color = rgb("edac92") + (rgb("ffdfbd") - rgb("edac92")) * np.clip((v - 0.78) * 5, 0, 1)[..., None]
+    x = u * (0.626 - 0.092 * (1 - v) ** 3)
+    y = 0.704 + 0.226 * (1 - u * u) - 0.16 * (v - 0.47) ** 2
+    z = 1.643 - 1.55 * v + 0.216 * u * u * (2 * v - 1)
+    color = rgb("dc886e") + (rgb("ffdab5") - rgb("dc886e")) * np.clip((v - 0.79) * 7, 0, 1)[..., None]
+    color += np.array([0.1, 0.065, 0.041]) * np.exp(-(((v - 0.12) / 0.095) ** 2))[..., None]
     return surface(xyz(x, y, z), color, M.SKIN)
 
 
-def hand(pose, sign):
+def hand(pose, sign, footprints=None):
     suffix = "." + sign
     side = 1 if sign == "L" else -1
-    parts = [palm(side).moved(pose.matrix("wrist" + suffix))]
-    paths = []
-    widths = []
-    for i, digit in enumerate((*FINGERS, "thumb")):
+    skin = palm(side).moved(pose.matrix("wrist" + suffix))
+    if sign == "L" and footprints is not None:
+        # Keep tiny contact shadows inside the skin pass. They dissipate
+        # as each foot lifts between steps. Never edit the cached hand.
+        shade = np.zeros(len(skin.vertices))
+        up = -pose.matrix("wrist.L")[:3, 1]
+        for tip in footprints:
+            relative = skin.vertices[:, :3] - tip
+            height = relative @ up
+            lateral = np.maximum(0, np.sum(relative**2, axis=1) - height**2)
+            shade += np.exp(-lateral / 0.00242**2 - (height / 0.0019) ** 2)
+        skin.vertices[:, 6:9] *= 1 - 0.67 * np.minimum(1, shade)[:, None]
+    parts = [skin]
+    # Loft a single continuous surface per digit. Transport from the nail
+    # backwards so the fleshy pads and transverse creases always face inward.
+    paths, nail_axes = [], []
+    radii = np.array([0.00864, 0.00894, 0.00843, 0.00747, 0.01092])
+    for digit, size in zip((*FINGERS, "thumb"), radii, strict=True):
         thumb = digit == "thumb"
         base = "palm" if thumb else digit + "Base"
         a, b, c, d = [pose.point(digit + k + suffix) for k in ("1", "2", "3", "Tip")]
-        radius = (0.0086, 0.00885, 0.00823, 0.00728, 0.0108)[i]
-        # Pin the nail to the terminal phalanx, keep the thumb in opposition.
         axes = pose.matrix(digit + "3" + suffix)
         axes[:3, 3] = d
-        parts.append(
-            nail().moved(axes @ transform(rot=(0, 0, -side * 43 if thumb else 0), scale=radius))
-        )
-        parts.append(ball(d, (radius, radius, 0.92 * radius), "d88461", M.SKIN, n=16))
+        if thumb:
+            axes = axes @ transform(rot=(0, 0, -side * 43))
+        nail_axes.append(axes[:3, 1])
+        parts.append(nail().moved(axes @ transform(scale=size)))
+        anchor = pose.point(base + suffix)
+        if thumb:
+            anchor += (a - anchor) * 0.47
         paths.append(
             [
-                pose.point(base + suffix),
+                anchor,
+                a * 0.72 + anchor * 0.28,
                 a,
-                a * 0.59 + b * 0.41,
+                a * 0.51 + b * 0.49,
                 b,
-                b * 0.48 + c * 0.52,
+                b * 0.51 + c * 0.49,
                 c,
-                c * 0.39 + d * 0.61,
+                c * 0.32 + d * 0.68,
                 d,
+                d - size * 0.631 * axes[:3, 2],
+                d - size * 0.832 * axes[:3, 2],
             ]
         )
-        widths.append(np.array([1.66, 1.375, 1.15, 1.166, 1.026, 1.057, 0.993, 0.94]) * radius)
-    parts.append(tubes(paths, widths, "d6815e", M.SKIN, steps=27, n=16))
+    paths = spline(np.swapaxes(paths, 0, 1), 81).swapaxes(0, 1)
+    back, across = frames(paths[:, ::-1], normal=nail_axes)
+    back = back[:, ::-1, None, :]
+    across = across[:, ::-1, None, :]
+    a = np.linspace(-np.pi, np.pi, 25)[None]
+    u = np.linspace(0, 10, paths.shape[1])[:, None]
+    pad = np.maximum(0, np.cos(a))
+    width = spline([0.0, 1.063, 1.293, 1.094, 1.165, 1.008, 1.026, 1.008, 0.95, 0.604, 0.0], len(u))
+    width = width[:, None]
+    bump = np.exp(-(((u - 3.99) / 0.44) ** 2)) + 0.71 * np.exp(-(((u - 6) / 0.36) ** 2))
+    fold = sum(
+        np.exp(-(((u - v - 0.11 * np.sin(a) ** 2) / span) ** 2))
+        for v, span in ((2.39, 0.079), (3.85, 0.097), (4.11, 0.066), (6.07, 0.083))
+    )
+    fold *= pad**2
+    pulp = 0.171 * np.exp(-(((u - 7.72) / 0.87) ** 2))
+    profile = (0.881 + 0.06 * bump + pulp * pad - 0.129 * fold) * width
+    across_offset = across * (np.sin(a) * width)[..., None]
+    depth = back * (np.cos(a) * profile)[..., None]
+    points = paths[:, :, None, :] + radii[:, None, None, None] * (across_offset - depth)
+    pink = np.minimum(1, bump * 0.63 + 4 * pulp + np.clip((u - 7) / 3, 0, 1))
+    dye = rgb(SKIN) + np.array([0.129, 0.064, 0.04]) * pad[..., None]
+    dye = dye + np.array([0.059, -0.022, -0.005]) * pink[..., None]
+    dye *= 1 - 0.46 * fold[..., None]
+    parts.extend(surface(grid, dye, M.SKIN, closed=True) for grid in points)
     return merge(parts)
 
 
-def traveller(acting, t):
+def traveller(acting, t, footprints=None):
     pose = acting.pose
     pelvis = pose.matrix("pelvis")
     pieces = [
@@ -446,7 +499,7 @@ def traveller(acting, t):
                 arm(side).deform(pose),
                 sleeve().moved(pose.matrix("elbow" + s)),
                 ball(pose.point("elbow" + s), (0.049, 0.049, 0.049), COAT, M.FABRIC, n=22),
-                hand(pose, sign),
+                hand(pose, sign, footprints),
                 boot().moved(pose.matrix("ankle" + s)),
             ]
         )

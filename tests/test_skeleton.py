@@ -27,6 +27,24 @@ class SkeletonTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.body.pose().reach("pelvis", "hip.L", "ankle.L", (0, 0, 0), (0, -1, 0))
 
+    def test_independent_digit_curls(self):
+        for sign in ("L", "R"):
+            suffix = "." + sign
+            plain = fingers(self.body.pose(), sign, 0.12, 0.5, 0.73)
+            closed = fingers(self.body.pose(), sign, 0.94, 0.5, 0.73)
+            pinching = fingers(
+                self.body.pose(), sign, 0.12, 0.5, 0.73, curls={"thumb": 0.94, "index": 0.94}
+            )
+            for name in self.body.index:
+                bent = name.endswith(suffix) and name.startswith(("thumb", "index"))
+                expect = closed if bent else plain
+                np.testing.assert_array_equal(pinching.matrix(name), expect.matrix(name))
+            before = pinching.world.copy()
+            for invalid in ({"toe": 0.5}, {"index": -1}, {"thumb": np.nan}, {"ring": 1.1}):
+                with self.assertRaises(ValueError):
+                    fingers(pinching, sign, 0.5, curls=invalid)
+                np.testing.assert_array_equal(pinching.world, before)
+
     def test_parent_motion_and_grip(self):
         p = self.body.pose()
         np.testing.assert_allclose(p.world[:, :3, 3], self.body.bind, atol=1e-8)

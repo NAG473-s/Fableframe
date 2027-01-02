@@ -173,17 +173,28 @@ def human_skeleton(height=1.80):
     )
 
 
-def fingers(pose, sign, curl, spread=0, time=0):
-    """Close each finger progressively. Curl 0 is relaxed, 1 wraps a grip."""
+def fingers(pose, sign, curl, spread=0, time=0, *, curls=None):
+    """Close each finger progressively. Curl 0 is relaxed, 1 wraps a grip.
+
+    Supply a mapping of digit names to individual curls to isolate a gesture
+    or delay the wrap of the outer fingers. Unspecified digits keep curl.
+    """
+    if curls is None:
+        curls = {}
+    if set(curls) - {*FINGERS, "thumb"} or not all(0 <= value <= 1 for value in curls.values()):
+        raise ValueError("Individual curls need known digits and values between 0 and 1")
     suffix = "." + sign
     side = 1 if sign == "L" else -1
+    grip = curl
     for i, digit in enumerate(FINGERS):
+        curl = curls.get(digit, grip)
         flex = curl + (0.035 * i + 0.033 * sin(time * 9.0 + i)) * (1 - curl)
         angle = side * (i - 1.46) * (3 + 10 * spread) * (1 - curl)
         pose.turn(digit + "Base" + suffix, (-curl * 4 * (i / 3) ** 2, 0, (i - 1.5) * 2.5 * side * curl))
         pose.turn(digit + "1" + suffix, (-3 - 69 * flex, angle, 0))
         pose.turn(digit + "2" + suffix, (-3 - 89 * flex, 0, 0))
         pose.turn(digit + "3" + suffix, (-1 - 51 * flex, 0, 0))
+    curl = curls.get("thumb", grip)
     pose.turn("thumb1" + suffix, (-15 - 50 * curl, -side * (43 + 10 * spread - 45 * curl), 0))
     pose.turn("thumb2" + suffix, (-4 + 15 * curl, side * (5 + 48 * curl), -side * 4))
     pose.turn("thumb3" + suffix, (-6 + 20 * curl, side * (6 + 12 * curl), 0))

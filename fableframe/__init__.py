@@ -2,7 +2,7 @@
 """Fableframe — a small, headless studio for character animation."""
 
 from .acting import BlendShapes, Expression, Mouth, VisemeTrack
-from .biped import Anatomy, human_skeleton
+from .biped import Anatomy, fingers, human_skeleton
 from .camera import CameraTrack, orbit, project, pull_focus, unproject
 from .contact import SurfacePin
 from .edit import FrameRange, Shot, Timeline
@@ -39,6 +39,7 @@ __all__ = [
     "Walk",
     "blackbody",
     "develop",
+    "fingers",
     "human_skeleton",
     "merge",
     "orbit",

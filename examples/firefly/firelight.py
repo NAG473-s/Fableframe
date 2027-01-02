@@ -6,13 +6,14 @@ from math import sin, tau
 
 import numpy as np
 
-from fableframe import Lamp, blackbody, merge
+from fableframe import Lamp, SurfacePin, blackbody, merge
 from fableframe.animation import curve, ease
 from fableframe.effects import halos
 from fableframe.geometry import Material as M
-from fableframe.geometry import ball, hoop, rgb, surface, transform, tube, xyz
+from fableframe.geometry import ball, hoop, rgb, surface, transform, tube, tubes, xyz
 
-from .performance import LANDING, LAUNCH
+from .costume import palm
+from .performance import LANDING, LAUNCH, PERCH, hand_angle
 
 BRASS = "b05c20"
 SHELL = "06414a"
@@ -43,24 +44,7 @@ def beetle():
                 ball((s * 13, -17, 20), 1.84, (2.25, 0.84, 0.098), M.GLOW, n=11),
             ]
         )
-        for j in range(3):
-            y = (j - 1) * 7
-            parts.append(
-                tube(
-                    [
-                        (s * 5, y, -2),
-                        (s * 8, y, -5),
-                        (s * 11, 1.3 * y, -7),
-                        (s * 12, 1.75 * y, -15),
-                        (s * 14, 1.9 * y, -16),
-                    ],
-                    [1.0, 1, 0.77, 0.57, 0.79],
-                    BRASS,
-                    M.METAL,
-                    steps=12,
-                    n=7,
-                )
-            )
+
     return merge(parts)
 
 
@@ -84,6 +68,71 @@ def wing(s, small):
         pieces.append(tube([p[j, 5], p[j + 2, 3], p[j + 4, 0]], 0.27, "ffe589", M.METAL, n=5))
         pieces.append(ball(p[j + 3, 8], 0.86, "efffa1", M.GLOW, n=7))
     return merge(pieces)
+
+
+# Turn in small alternating tripod steps. The other three feet stay on
+# their material points even while the beetle and the wrist both rotate.
+STEPS = (
+    ((4.46, 4.64, -35), (4.87, 5.06, -52), (5.28, 5.45, -66), (5.70, 5.81, -51)),
+    ((4.66, 4.84, -42), (5.08, 5.26, -60), (5.48, 5.61, -66), (5.83, 5.94, -46)),
+)
+LEGS = [(s, j) for s in (-1, 1) for j in (-1, 0, 1)]
+UP = transform(rot=(90, 0, 0))[:3, :3]
+
+
+@lru_cache(maxsize=10)
+def footholds(yaw):
+    """Pin all six tarsi to a stance in wrist space."""
+    hand = palm(1)
+    rotation = UP @ transform(rot=(0, 0, yaw))[:3, :3]
+    starts = [rotation @ (s * 0.0147, j * 0.0126, 0) + PERCH for s, j in LEGS]
+    return tuple(SurfacePin.cast(hand, start, (0, 1, 0), reach=0.034) for start in starts)
+
+
+def tripod(t):
+    points = []
+    for i, (s, j) in enumerate(LEGS):
+        point = footholds(-23)[i].point(palm(1))
+        for start, end, yaw in STEPS[(j + (s > 0)) % 2]:
+            if t <= start:
+                break
+            u = ease(t, start, end)
+            point += (footholds(yaw)[i].point(palm(1)) - point) * u
+            point[1] -= 0.0031 * 4 * u * (1 - u)
+        # Leave space for the rounded pad at the end of the leg.
+        point[1] -= 0.00038
+        points.append(point)
+    return np.array(points)
+
+
+def legs(actor, t, axes):
+    """Fold the legs in flight. Open them before the pads meet the palm."""
+    folded = ease(actor.flight, 0.19, 1)
+    tips = np.array(
+        [(s * (14.7 - 3 * folded), j * 12.6 + 6 * folded, -16 + 6.7 * folded) for s, j in LEGS]
+    )
+    footprints = None
+    if LANDING - 0.14 <= t <= LAUNCH + 0.10:
+        wrist = actor.pose.matrix("wrist.L")
+        height = max(0, (actor.palm - actor.bug) @ wrist[:3, 1])
+        blend = 1 - ease(height, 0, 0.009)
+        if blend:
+            feet = tripod(t)
+            feet[:, 1] -= height
+            planted = feet @ wrist[:3, :3].T + wrist[:3, 3]
+            tips += blend * (1000 * (planted - actor.bug) @ np.linalg.inv(axes).T - tips)
+            footprints = tips @ axes.T * 0.001 + actor.bug
+    paths = []
+    for (s, j), tip in zip(LEGS, tips, strict=True):
+        hip = np.array([s * 6, j * 6.1, -3.1])
+        knee = hip * 0.56 + tip * 0.44 + [s * 2.4, j * 2.2, 4.1]
+        ankle = np.add(tip, (-s * 2.67, -j * 0.69, 2.02))
+        shin = 0.27 * knee + 0.73 * ankle
+        toe = np.add(tip, (-s * 1.597, -j * 0.418, 0.946))
+        paths.append([hip, 0.45 * hip + 0.55 * knee, knee, shin, ankle, toe, tip])
+    limb = tubes(paths, [1.01, 0.94, 0.83, 0.68, 0.63, 0.54, 0.48], BRASS, M.METAL, steps=25, n=8)
+    pads = ball((0, 0, 0), 0.57, "662d19", M.LEATHER, n=9).instances(tips)
+    return merge([limb, pads]), footprints
 
 
 def lantern(a, t, camera):
@@ -112,13 +161,19 @@ def lantern(a, t, camera):
         (LANDING, -23),
         (4.78, -36),
         (5.62, -66),
+        (LAUNCH, -46),
         (6.27, 16),
         (6.87, -58),
         (7.45, -121),
     )
     pitch = -5 - a.flight * (12 + 5 * sin(t * 13))
     angle = 59 + 4 * sin(7 * t) + a.flight * (51 * sin(tau * 8.15 * t) - 39)
+    # Once the hand is fully extended, follow the actual rig.
+    wrist = a.pose.matrix("wrist.L") if t >= 3.54 else transform(rot=hand_angle(t))
+    axes = wrist[:3, :3] @ UP @ transform(rot=(pitch, roll, yaw))[:3, :3]
+    legs_mesh, footprints = legs(a, t, axes)
     parts = [
+        legs_mesh,
         beetle(),
         ball((0, 13.2, 0), (10.84, 12.5, 9.3), np.array([4.3, 1.61, 0.09]) * a.pulse, M.GLOW, n=26),
     ]
@@ -130,13 +185,14 @@ def lantern(a, t, camera):
                     (4 if small else -7, -s * (angle - 19 * small), s * (12 + 19 * (1 - a.flight))),
                 )
             )
-    body = merge(parts).place(rot=(pitch, roll, yaw), scale=0.001)
-    base = transform(a.bug, (-9 + 5 * sin(t * 3.2 - 0.44), -9, -38))
-    body = body.moved(base)
-    glow = base[:3, :3] @ transform(rot=(pitch, roll, yaw))[:3, :3] @ [0, 0.013, 0] + a.bug
+    base = transform(a.bug)
+    base[:3, :3] = axes * 0.001
+    body = merge(parts).moved(base)
+    glow = axes @ [0, 0.013, 0] + a.bug
+
     light = Lamp(glow, blackbody(2630, 0.032 * a.pulse), 0.066, reach=0.85)
     flare = halos(camera, [glow], 0.11, np.array([1.13, 0.46, 0.075]) * a.pulse, power=4.2, sides=20)
-    return merge([body, flare]), light
+    return merge([body, flare]), light, footprints
 
 
 @lru_cache(maxsize=1)

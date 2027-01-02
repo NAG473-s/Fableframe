@@ -8,7 +8,7 @@ import numpy as np
 
 from fableframe import Anatomy, Expression, Mouth, VisemeTrack, Walk
 from fableframe.animation import blink, curve, ease
-from fableframe.biped import fingers
+from fableframe.biped import FINGERS, fingers
 from fableframe.geometry import transform
 
 from .portrait import EYES, RADIUS
@@ -33,6 +33,14 @@ WALK = Walk(RIG, step=0.41, lift=0.071)
 REST = 4.1 * WALK.step
 LANDING = 4.32
 LAUNCH = 5.96
+# Target of the abdomen above the local hand surface.
+PERCH = (0, -0.0338, -0.070)
+
+
+def hand_angle(t):
+    return -99 + 5 * sin(t * 3.2 - 0.44), -9, -38
+
+
 BREATH = VisemeTrack(
     (0, "rest"),
     (1.01, "rest"),
@@ -65,6 +73,29 @@ class Acting:
     @property
     def eyes(self):
         return self.pose.point("head", (0, -RADIUS * 0.926, -RADIUS * 0.042))
+
+
+def offer(pose, t, lift):
+    # Relax from the little finger inwards. It curls again when she feels the
+    # feet, the index follows last. Release her thumb before the beetle leaves.
+    rest = 0.309 - 0.288 * lift + 0.085 * ease(t, 6.42, 7.29)
+    curls = {}
+    for i, digit in enumerate(FINGERS):
+        delay = (3 - i) * 0.042
+        cup = curve(
+            t - delay,
+            (3.15, 0),
+            (3.78, 0.019),
+            (4.28, 0.002),
+            (4.57, 0.123),
+            (4.89, 0.077),
+            (5.54, 0.109),
+            (6.06, 0.002),
+            (6.5, 0),
+        )
+        curls[digit] = rest + cup * (0.694 + 0.119 * i)
+    curls["thumb"] = rest + curve(t, (3.14, 0), (4.31, 0.024), (4.61, 0.175), (5.54, 0.13), (5.9, 0))
+    fingers(pose, "L", rest, 0.23 + 0.047 * lift, t, curls=curls)
 
 
 def performance(t):
@@ -160,13 +191,11 @@ def performance(t):
             weight=raise_arm,
         )
         # Palm normal -Y rotates toward +Z, fingers point toward the centre line.
-        end = transform(rot=(-99 + 5 * breathe, -9, -38))[:3, :3]
+        end = transform(rot=hand_angle(t))[:3, :3]
         pose.orient("wrist.L", end, weight=raise_arm)
-    fingers(
-        pose, "L", 0.309 - 0.288 * raise_arm + 0.085 * ease(t, 6.42, 7.29), 0.23 + 0.047 * raise_arm, t
-    )
+    offer(pose, t, raise_arm)
     fingers(pose, "R", 0.315 + 0.095 * settle, 0.05, t)
-    palm = pose.point("wrist.L", (0, -0.0338, -0.070))
+    palm = pose.point("wrist.L", PERCH)
     approach = curve(
         t,
         (0, (-0.31, -0.23, 1.03)),

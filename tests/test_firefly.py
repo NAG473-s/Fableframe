@@ -8,9 +8,11 @@ from pathlib import Path
 import numpy as np
 
 from examples import firefly as study
-from examples.firefly.costume import boot
+from examples.firefly.costume import boot, hand, palm
+from examples.firefly.firelight import legs, tripod
 from examples.firefly.performance import LANDING, LAUNCH, REST, RIG, WALK, performance
-from fableframe import FrameRange, project, render
+from fableframe import FrameRange, SurfacePin, project, render
+from fableframe.geometry import transform
 from fableframe.production import Take
 
 
@@ -78,6 +80,34 @@ class FireflyTests(unittest.TestCase):
         for t in (LANDING - 0.33, LAUNCH + 0.33):
             a = performance(t)
             self.assertGreater(np.linalg.norm(a.bug - a.palm), 0.07)
+
+    def test_tripod_steps_keep_support_and_follow_the_rendered_hand(self):
+        support = []
+        mesh = palm(1)
+        original = mesh.vertices.copy()
+        for t in np.linspace(LANDING, LAUNCH, 27):
+            actor = performance(t)
+            p = actor.pose
+            wrist = p.matrix("wrist.L")
+            axes = wrist[:3, :3] @ transform(rot=(85, 0, -31))[:3, :3]
+            limb, feet = legs(actor, t, axes)
+            self.assertTrue(np.isfinite(limb.vertices).all())
+            np.testing.assert_allclose(
+                feet, tripod(t) @ wrist[:3, :3].T + wrist[:3, 3], rtol=0, atol=1e-7
+            )
+            heights = []
+            for x, y, z in tripod(t):
+                pin = SurfacePin.cast(mesh, (x, -0.05, z), (0, 1, 0))
+                heights.append(pin.point(mesh)[1] - y)
+            self.assertGreater(min(heights), 0.00036)
+            self.assertLess(max(heights), 0.0043)
+            support.append(sum(value < 0.00048 for value in heights))
+        self.assertEqual(min(support), 3)
+        self.assertEqual(max(support), 6)
+        model = hand(p, "L", feet)
+        unshaded = hand(p, "L")
+        self.assertLess((model.vertices[:, 6:9] - unshaded.vertices[:, 6:9]).min(), -0.18)
+        np.testing.assert_array_equal(original, mesh.vertices)
 
     def test_transition_to_the_reach_has_no_pop(self):
         for t in (1.58, 1.7, 2.4, 3.54, LANDING, LAUNCH):

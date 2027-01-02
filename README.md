@@ -62,10 +62,13 @@ shot 4 for the shift in focus from the insect to her eyes.
 - [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
   Eyelids, brows, cheeks, lips, jaw and loose hair follow the performance.
   [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
-  shoulder girdle and hips.
+  shoulder girdle and hips. Individual finger cues ripple through the hand
+  as the beetle settles.
 - [Firelight](examples/firefly/firelight.py) moves a warm lamp with the
-  beetle's abdomen. The [garden](examples/firefly/garden.py) batches the
-  foliage, stones, flowers and lanterns and caches the stationary geometry.
+  beetle's abdomen. Alternating sets of three feet move between
+  [surface pins](#keeping-a-point-on-the-skin) as the insect turns.
+  The [garden](examples/firefly/garden.py) batches the foliage, stones,
+  flowers and lanterns and caches the stationary geometry.
 
 ## Render on Linux
 
@@ -270,6 +273,7 @@ The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend i
 
 - Start with `human_skeleton(height=1.8).pose()`. Turn a joint with `turn` or solve a two-bone chain with `reach`. The [pose study](examples/pose_study.py) demonstrates planted feet, wrist tracking and a visible skeleton.
 - Use `weight=0.0` through `1.0` on `reach` and `orient` to transition from a walk or a keyed pose. The two joints turn along their shortest local arcs. Bone lengths stay constant. The endpoint follows a curved path and reaches a feasible goal at full weight. Sample the starting pose afresh each frame for deterministic previews.
+- Let individual fingers lead or follow a gesture. With `fingers(pose, "R", 0.63, curls={"index": 0.0, "thumb": 0.2})`, three fingers close while the index points. Curls range from 0 to 1.
 - Bind vertices to weighted joints with `skeleton.skin(mesh, weights)`, then call `deform(pose)`. Attach rigid equipment to `pose.matrix(joint)`.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
 

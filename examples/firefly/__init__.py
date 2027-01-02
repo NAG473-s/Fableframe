@@ -70,7 +70,7 @@ def camera_at(t, acting):
 def scene(t):
     actor = performance(t)
     camera = camera_at(t, actor)
-    beetle, glow = lantern(actor, t, camera)
+    beetle, glow, footprints = lantern(actor, t, camera)
     environment, lamps = garden(t, camera)
     edge = Lamp(
         (1.13, 1.98, 2.1),
@@ -97,7 +97,7 @@ def scene(t):
         clouds=0.043,
         lamps=(glow, edge, *lamps),
     )
-    mesh = merge([environment, traveller(actor, t), beetle, sparks(t, camera)])
+    mesh = merge([environment, traveller(actor, t, footprints), beetle, sparks(t, camera)])
     return mesh, camera, light
 
 
