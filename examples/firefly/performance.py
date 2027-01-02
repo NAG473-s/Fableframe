@@ -6,7 +6,7 @@ from math import cos, sin, tau
 
 import numpy as np
 
-from fableframe import Anatomy, Expression, Mouth, VisemeTrack, Walk
+from fableframe import Anatomy, Expression, Mouth, SpringTrack, VisemeTrack, Walk
 from fableframe.animation import blink, curve, ease
 from fableframe.biped import FINGERS, fingers
 from fableframe.geometry import transform
@@ -39,6 +39,25 @@ PERCH = (0, -0.0338, -0.070)
 
 def hand_angle(t):
     return -99 + 5 * sin(t * 3.2 - 0.44), -9, -38
+
+
+# Both pupils respond together after a short latency. The closer the
+# firefly comes, the more light reaches the eyes. Release more slowly.
+PUPIL = SpringTrack(
+    (0, 0),
+    (1.35, 0.016),
+    (2.31, 0.039),
+    (3.33, 0.087),
+    (4.02, 0.096),
+    (4.59, 0.141),
+    (5.16, 0.156),
+    (5.98, 0.193),
+    (6.34, 0.158),
+    (6.96, 0.062),
+    (7.5, 0.017),
+    frequency=1.62,
+    damping=1,
+)
 
 
 BREATH = VisemeTrack(

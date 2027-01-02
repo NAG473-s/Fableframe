@@ -23,7 +23,7 @@ from fableframe.geometry import (
 )
 from fableframe.groom import frames
 
-from .performance import RIG, satchel_frame
+from .performance import PUPIL, RIG, satchel_frame
 from .portrait import SKIN, portrait
 
 COAT = "13737a"
@@ -596,7 +596,7 @@ def traveller(acting, t, footprints=None):
     pose = acting.pose
     pelvis = pose.matrix("pelvis")
     pieces = [
-        portrait(pose, acting.face, t),
+        portrait(pose, acting.face, t, PUPIL.at(t)),
         coat().deform(pose),
         satchel().moved(satchel_frame(pose)),
         scarf(t, pose),

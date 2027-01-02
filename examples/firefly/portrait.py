@@ -106,7 +106,7 @@ def shapes():
     return BlendShapes(sculpt(), smile=sculpt(1), open=sculpt(drop=1))
 
 
-def eye(skin, side, gaze, blink, raised, smile):
+def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     """Wrap the two lid rolls around a convex cornea. Meet at the same margin."""
     x0, x1 = (176, 258) if side > 0 else (62, 144)
     rim, u, v = open_rim(skin, x0, x1, 76, 130, 103)
@@ -145,8 +145,16 @@ def eye(skin, side, gaze, blink, raised, smile):
     zz = center_z + t * (edge - center_z)
     yy, uv = cornea(xx, zz)
     if blink < 0.99999:
-        corneal_cap = surface(xyz(xx, yy, zz), "388a7b", M.EYE, uv=uv, closed=True)
-        fill_pole(corneal_cap, len(x))
+        # Optical normals follow the eye's rotated axis. Fit a small
+        # convex lens over the pigmented iris and keep it clear of the lids.
+        axis = np.array([gaze[0], -np.sqrt(max(0, 1 - gaze @ gaze)), gaze[1]])
+        axes = align((0, -1, 0), axis)
+        radial = np.linalg.norm(uv, axis=-1)
+        slope = (0.798 + 0.114 * radial**2)[..., None] * uv
+        normals = normalize(xyz(slope[..., 0], -1, slope[..., 1]) @ axes.T)
+        # Tighten the pupil with a soft transition inside the limbal ring.
+        uv = uv * (1 + constriction * (1 - smooth((radial - 0.49) / 0.46)))[..., None]
+        corneal_cap = surface(xyz(xx, yy, zz), "388a7b", M.CORNEA, uv=uv, normals=normals, closed=True)
         result.append(corneal_cap)
 
     sy = np.sign(v)
@@ -622,7 +630,7 @@ def sway(t):
     return Mesh(v, model.faces)
 
 
-def portrait(pose, expression, t):
+def portrait(pose, expression, t, constriction=0):
     head = pose.matrix("head")
     skin = shapes().deform(
         smile=max(0, expression.smile), open=expression.mouth.opening * (1 - expression.mouth.seal)
@@ -638,6 +646,6 @@ def portrait(pose, expression, t):
         direction = head[:3, :3].T @ -pose.matrix("eye." + sign)[:3, 1]
         blink = expression.blink_left if side == 1 else expression.blink_right
         raised = expression.brows + side * expression.asymmetry * 0.5
-        parts.append(eye(skin, side, direction[[0, 2]], blink, raised, expression.smile))
+        parts.append(eye(skin, side, direction[[0, 2]], blink, raised, expression.smile, constriction))
     head[:3, :3] *= RADIUS
     return merge(parts).moved(head)

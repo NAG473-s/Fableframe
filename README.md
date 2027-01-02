@@ -383,6 +383,17 @@ from meshes with identical topology and vertex order. Call
 `deform(smile=0.7, blink=0.2)` on that object. The new mesh interpolates
 positions and normals while keeping the neutral UVs, colours and materials.
 
+### Eye reflections
+
+Use `Material.CORNEA` for a moving reflection. Set the iris centre to UV
+`(0, 0)` and the outer rim to radius 1. Roll the optical normals across
+the eye to control where highlights appear. Key, sun, point and local
+lamps contribute separate highlights with the corresponding tint and
+apparent size. A local lamp with shadow rays respects occluders. The
+[portrait](examples/firefly/portrait.py) also compresses the inner UVs
+to animate both pupils while keeping the iris rim fixed. `Material.EYE`
+retains its fixed studio catchlights for existing shots.
+
 ## Local light and colour
 
 ```python

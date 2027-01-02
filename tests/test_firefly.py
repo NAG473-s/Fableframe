@@ -10,7 +10,7 @@ import numpy as np
 from examples import firefly as study
 from examples.firefly.costume import CLASP, SATCHEL, boot, hand, palm, ribbon, satchel_frame
 from examples.firefly.firelight import legs, tripod
-from examples.firefly.performance import LANDING, LAUNCH, REST, RIG, WALK, performance
+from examples.firefly.performance import LANDING, LAUNCH, PUPIL, REST, RIG, WALK, performance
 from examples.firefly.portrait import eye, mouth, pendant_frame, shapes
 from fableframe import FrameRange, Material, SurfacePin, project, render
 from fableframe.geometry import transform
@@ -73,7 +73,7 @@ class FireflyTests(unittest.TestCase):
                     actor.pose.matrix("head")[:3, :3].T @ -actor.pose.matrix("eye." + sign)[:3, 1]
                 )
                 lid = eye(skin, side, direction[[0, 2]], blink, face.brows, face.smile)
-                cornea = lid.vertices[:, 11] == Material.EYE
+                cornea = lid.vertices[:, 11] == Material.CORNEA
                 self.assertEqual(cornea.any(), t != 5.937)
                 parts.append(lid)
             self.assertLess(len(skin.faces), original)
@@ -110,6 +110,23 @@ class FireflyTests(unittest.TestCase):
                     self.assertLess(height, 0.003)
                     contacts.add(foot.contact)
         self.assertEqual(contacts, {"flat", "heel", "toe"})
+
+    def test_pupil_constricts_inside_a_stable_iris_and_recovers(self):
+        def chart(t):
+            lens = eye(shapes().deform(), -1, np.array([0.1, 0]), 0, 0, 0, PUPIL.at(t))
+            return lens.vertices[lens.vertices[:, 11] == Material.CORNEA]
+
+        initial = chart(0)
+        near = chart(6.14)
+        away = chart(7.5)
+        np.testing.assert_array_equal(initial[:, :9], near[:, :9])
+        radii = [np.linalg.norm(mesh[:, 9:11], axis=1) for mesh in (initial, near, away)]
+        outside = radii[0] > 0.96
+        self.assertTrue(outside.any())
+        np.testing.assert_array_equal(radii[0][outside], radii[1][outside])
+        area = [(radius < 0.54).sum() for radius in radii]
+        self.assertLess(area[1], area[2])
+        self.assertLess(area[2], area[0])
 
     def test_pendants_follow_gravity_and_scarf_lengths_are_constant(self):
         for t in (0, 0.83, 1.72, 2.19, 3.8, 4.494, 5.86, 6.21, 6.47, 7.498):

@@ -15,7 +15,7 @@ inline V sky(V d, const Settings &s) {
     return background + s.sunColor * (.268f * std::pow(sun, 15.f) + 7.32f * std::pow(sun, 607.f));
 }
 
-inline V iris(float x, float y, V pigment, V light, float visibility) {
+inline V pigmentLayer(float x, float y, V pigment, V light) {
     float r = std::sqrt(x * x + y * y), a = std::atan2(y, x);
     float threads = noise(19.2f * a + .31f * std::sin(12 * r), r * 3.1f);
     float striae = noise(39.1f * a + 1.2f * threads, 2 * r);
@@ -31,7 +31,13 @@ inline V iris(float x, float y, V pigment, V light, float visibility) {
     c = mix(c, sclera, smooth(.969f, 1.04f, r));
     float lid = smooth(.03f, 1.369f, y);
     c = c * light * mix(white, {.475f, .415f, .492f}, lid);
-    // The cornea reflects the sky, a soft rectangular key and a smaller rim source.
+    return c;
+}
+
+inline V iris(float x, float y, V pigment, V light, float visibility) {
+    // Keep the illustrated catchlights on existing Eye surfaces.
+    float r = std::sqrt(x * x + y * y);
+    V c = pigmentLayer(x, y, pigment, light);
     float falloff = sat(1 - r * .72f);
     c += V{.118f, .217f, .337f} * (smooth(-.02f, .627f, y) * falloff * .612f);
     float box = sq(sq((x + .313f) / .151f)) + sq(sq((y - .344f + x * .095f) / .132f));
@@ -40,6 +46,16 @@ inline V iris(float x, float y, V pigment, V light, float visibility) {
     glint += .628f * smooth(.0049f, .0006f, sq(x - .64f) + sq(y + .25f));
     c += V{.98f, 1.f, 1.2f} * (glint * (.48f + .52f * visibility));
     return c;
+}
+
+// A soft disk reflected by the transparent corneal layer. Compare directions
+// in reflection space so the diameter varies with the source's angular size.
+inline float catchlight(V reflected, V direction, float radius) {
+    float chord2 = 2.f * (1.f - sat(dot(reflected, direction)));
+    float spread = .0027f + .30f * sq(std::min(radius, 1.f));
+    float edge = chord2 / spread;
+    return (smooth(1.43f, .29f, edge) + .27f * smooth(5.2f, .25f, edge)) /
+           (.19f + 5.26f * spread);
 }
 
 inline float ggx(float nh, float nv, float nl, float alpha) {
@@ -120,6 +136,10 @@ struct Lighting {
             direct += light * sat((nl + wrap) / (1 + wrap));
             if (nl <= 0)
                 continue;
+            if (material == Cornea) {
+                glints += light * catchlight(n * (2 * nv) - eye, dir, lamp.radius / distance);
+                continue;
+            }
             V h = unit(eye + dir);
             float alpha = std::min(.91f, std::sqrt(sq(roughness) + .46f * sq(lamp.radius / distance)));
             float f = pow5(1 - sat(dot(eye, h)));
@@ -178,6 +198,25 @@ struct Lighting {
             return local ? result + glints : result;
         }
         V reflection = n * (2 * nv) - eyeDir;
+        if (f.material == Cornea) {
+            V eyeLight = white * (.34f + .24f * ao) + indirect * .40f + direct * .244f;
+            V result = pigmentLayer(f.u, f.v, c, eyeLight * (.42f + .58f * ao));
+            // Dielectric sky reflection fades under the lid. Directional
+            // sources use their shadow maps and local ones their ray visibility.
+            float fresnel = .027f + .36f * pow5(1 - nv);
+            V environment = mix(s.haze, s.sky, smooth(-.1f, .56f, reflection.z));
+            result += environment * (ao * s.ambient * (fresnel + .192f * sat(reflection.z)));
+            V source = s.keyColor * (key * catchlight(reflection, s.key, s.keyRadius));
+            source += s.sunColor * (sun * catchlight(reflection, s.sun, s.sunRadius));
+            if (luma(pointLight) > 0) {
+                float radius = s.pointRadius / std::max(.0001f, length(s.point - p));
+                source += pointLight * catchlight(reflection, pointDir, radius);
+            }
+            if constexpr (local)
+                source += glints;
+            // The reflective layer thins towards the conjunctiva.
+            return result + source * (1.f - .935f * smooth(.53f, 1.24f, sq(f.u) + sq(f.v)));
+        }
         V spec;
         if (f.material == Water) {
             // The input tint describes radiance returning from the riverbed.

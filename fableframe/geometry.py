@@ -23,6 +23,7 @@ class Material(IntEnum):
     ENERGY = 12
     WATER = 13
     STRAW = 14
+    CORNEA = 15
 
 
 @lru_cache(maxsize=512)

@@ -447,7 +447,7 @@ class RayScene {
         float w = 1 - hit.u - hit.v;
         normal = unit(a.normal * w + b.normal * hit.u + c.normal * hit.v);
         albedo = a.color * w + b.color * hit.u + c.color * hit.v;
-        if (int(a.material) == Eye)
+        if (int(a.material) == Eye || int(a.material) == Cornea)
             albedo = {.22f, .19f, .17f};
     }
 };
