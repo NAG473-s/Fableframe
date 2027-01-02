@@ -163,8 +163,9 @@ class EncoreTests(unittest.TestCase):
             a, b, c = mesh.vertices[faces, :3].transpose(1, 0, 2)
             self.assertTrue(np.all(np.cross(b - a, c - a)[:, 1] > 0))
 
-        for t in (2.49, 2.54, 2.68, 2.73, 2.85, 2.93):
-            knight, _ = closeups.take(t)
+        dialogue = [closeups.take(t)[0] for t in (2.49, 2.54, 2.68, 2.73, 2.85, 2.93)]
+        braced = [sparring.partners(f).brin for f in (154.25, 155, 155.75)]
+        for knight in dialogue + braced:
             e = knight.expression
             skin = face.shapes(42).deform(
                 smile=max(0, e.smile), open=e.mouth.opening * (1 - e.mouth.seal)

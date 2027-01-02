@@ -8,6 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
+from examples.firefly.portrait import eye, shapes
 from examples.sliding_boot import rehearsal as study
 from examples.sliding_boot.fencing import TIP, buckler, foil
 from examples.sliding_boot.motion import CONTACT, STOP, heel, reaction, strike
@@ -137,6 +138,35 @@ class RehearsalTests(unittest.TestCase):
                 partner = study.world(1 - i, knights[1 - i].eyes)
                 self.assertGreater(np.linalg.norm(blade - partner, axis=1).min(), 0.8)
                 self.assertGreater(blade[:, 2].min(), 0.416)
+
+    def test_outer_lid_keeps_its_winding_on_both_fitted_faces(self):
+        for side in (-1, 1):
+            for blink in (0, 0.96, 0.99949, 1):
+                for up in (-0.56, 0.385):
+                    lid = eye(shapes().deform(), side, np.array([0.27, up]), blink, 0.24, 0.54)
+                    v = lid.vertices
+                    start = np.flatnonzero(v[:, 11] == Material.COMPLEXION)[0]
+                    stop = start + 273 * 43
+                    faces = lid.faces[(lid.faces < stop).all(axis=1)]
+                    for second in (False, True):
+                        points = likeness(v[:stop, :3].astype(float), second).astype(np.float32)
+                        a, b, c = points[faces].transpose(1, 0, 2)
+                        self.assertGreater(np.cross(b - a, c - a)[:, 1].min(), 0)
+
+    def test_brins_bridge_chin_and_resting_eye_line(self):
+        samples = np.array(
+            [
+                (0.0, -0.981, -0.092),
+                (0.0, -0.937, -0.796),
+                (-0.341, -0.833, -0.042),
+                (0.341, -0.833, -0.042),
+            ]
+        )
+        nose, chin, right, left = likeness(samples, False)
+        self.assertLess(nose[1], samples[0, 1] - 0.071)
+        self.assertLess(chin[1], samples[1, 1] - 0.061)
+        self.assertGreater(right[2] - left[2], 0.008)
+        self.assertLess(right[2] - left[2], 0.017)
 
     def test_open_lids_contain_iris_and_closed_lids_do_not(self):
         for second in (False, True):

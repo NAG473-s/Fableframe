@@ -267,7 +267,9 @@ def fair_corners(x, z, s, vertical):
     # the outer derivative and the top and bottom of the inset fixed.
     target = 0.5 * np.ptp(z[-1]) * vertical
     offset = (target - (z[-1] - z[0])) * (1 - vertical**2) ** 2
-    strength = 0.5 * weight**2 * (3 - 2 * weight)
+    # Carry enough curvature into the first two bands to keep the second
+    # diagonal clear when one corner is pulled tight against the cheek.
+    strength = 0.6 * weight**2 * (3 - 2 * weight)
     return z + strength * s * (1 - s) ** 2 * offset
 
 

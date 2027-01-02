@@ -137,7 +137,9 @@ def likeness(points, second):
     """Sculpt brow, orbit, nose, jaw and chin on the entire moving portrait."""
     x, y, z = points.T
     ax = abs(x)
-    front = face.smooth((-y - 0.22) / 0.46)
+    # Reach full influence behind the outer eyelid margin. Both sides of a
+    # closing lid then receive the same deformation at the temporal corner.
+    front = face.smooth((-y - 0.22) / 0.404)
     jaw = face.bump(x, z, 0, -0.657, 0.826, 0.275)
     orbital = face.bump(ax, z, face.EYES, -0.033, 0.209, 0.157) * front * face.smooth(ax / 0.116)
     bridge = face.bump(x, z, 0, -0.11, 0.159, 0.254) * front
@@ -156,11 +158,21 @@ def likeness(points, second):
         y1 += 0.029 * bridge - 0.018 * tip - 0.049 * cheek - 0.038 * lips
         z1 += (z + 0.561) * 0.163 * lips
     else:
-        x1 = x * (0.983 + 0.087 * jaw + 0.069 * lips)
-        y1 = y - 0.037 * jaw * front - 0.052 * bridge - 0.019 * lips
-        z1 = z * 1.034 - 0.032 * jaw - 0.023 * lips
-        x1 -= (x - np.sign(x) * 0.331) * 0.12 * orbital
-        z1 -= (z + 0.042) * 0.129 * orbital
+        # A longer nasal bridge and a squarer, more projecting chin.
+        cheek = face.bump(ax, z, 0.566, -0.371, 0.21, 0.206)
+        chin = face.bump(x, z, 0, -0.832, 0.275, 0.137) * front
+        tip = face.bump(x, z, 0, -0.288, 0.128, 0.112) * front
+        x1 = x * (0.987 + 0.109 * jaw + 0.079 * lips - 0.058 * cheek + 0.062 * tip)
+        x1 += x * (0.071 * chin + 0.05 * face.bump(ax, z, 0.385, -0.83, 0.2, 0.153))
+        y1 = y - 0.054 * jaw * front - 0.079 * bridge - 0.006 * lips
+        y1 += 0.03 * cheek * front - 0.027 * chin - 0.019 * tip
+        z1 = z * 1.037 - 0.049 * jaw - 0.014 * lips - 0.019 * tip
+        z1 -= (0.027 * face.smooth((ax - 0.16) / 0.237)) * jaw
+        # The outer lids tilt less than Mira's. The two sides have slightly
+        # different resting heights even with identical blink controls.
+        x1 -= (x - np.sign(x) * 0.327) * 0.156 * orbital
+        z1 -= ((z + 0.042) * 0.208 + 0.076 * (ax - 0.341) + 0.016 * x) * orbital
+        y1 += 0.018 * orbital
     # Lower the arch of both brows. Leave a slight natural height difference.
     brow = face.bump(ax, z, 0.359, 0.191, 0.256, 0.135) * front
     y1 -= 0.041 * brow

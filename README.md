@@ -80,9 +80,10 @@ into a grin. A second later they are back on guard. The original film and
 its performance stay available under `examples.sliding_boot`.
 
 The [new fittings](examples/sliding_boot/players.py) keep the two knights'
-colours and armour. Brin has a tapered jaw, a longer bridge and chestnut
-waves. Tavi is taller and has a wider jaw, a different eye shape and short
-coils tucked beneath the helmet. They share Mira's lid and lip construction.
+colours and armour. Brin has pronounced jaw angles, a longer nasal bridge,
+a slight difference in resting lid height and chestnut waves. Tavi is taller
+and has a broader face, higher cheeks and short coils tucked beneath the
+helmet. They share Mira's lid and lip construction.
 The two faces use different rest shapes and freckle patterns. Each follows
 moving points on the other actor's face, with independently timed blinks,
 breathing, lip closures and laughs.
