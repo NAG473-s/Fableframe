@@ -388,3 +388,34 @@ pairs. The other modes showed no consistent timing advantage. The samples
 use story times in seconds from The Bridge Upgrade (2.4, 19.4, 12.5, 21.5,
 4.0), Test 663 (6.37, 3.35, 21.88), The Sliding Boot (13.3) and The Firefly
 (0.86, 5.2, 4.353). Stacked views use the first pane at half height.
+
+## Finishing prepared frames
+
+```sh
+OMP_NUM_THREADS=4 OMP_WAIT_POLICY=PASSIVE OPENBLAS_NUM_THREADS=1 uv run --frozen python -m benchmarks.composite --jobs 4 --fps 3 --rounds 4
+```
+
+[This benchmark](composite.py) samples each entire edit at three frames per
+second. It uses the same deterministic, textured 1080 × 1920 test plate under
+each title to isolate PNG decoding, finishing, overlays and ordered RGB
+delivery. Use `--plate PATH` for another background or `--film test663` to
+limit the test. Timings include worker startup and hashing each RGB stream.
+They exclude preparation, compilation and encoding. Each trial starts in a
+fresh interpreter and the order alternates. The OS may cache file reads.
+
+On a four-CPU quota on a Xeon Platinum 8573C, medians in seconds were as
+follows. Each row produced one identical RGB digest across all eight trials.
+
+| Edit | Frames | Isolated processes | Shared compositor |
+| --- | ---: | ---: | ---: |
+| The Firefly | 22 | 2.431 | 2.104 |
+| The Sliding Boot | 76 | 6.479 | 6.729 |
+| The Bridge Upgrade | 70 | 6.092 | 6.253 |
+| Test 663 | 76 | 29.063 | 16.966 |
+
+The largest reduction comes from building the two 3D card reliefs once per
+run. The last process trial for Test 663 overlapped a test run. Even the
+fastest process trial took 28.459 s. Short title-only work can be slower
+with threads. The shared path also keeps the loaded compositor available if
+the source changes between preparation and export. These are finishing
+times for sampled frames, not estimates of total render time.

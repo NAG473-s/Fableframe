@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from examples.test663.cards import font, pointer, text
 from fableframe.animation import ease
-from fableframe.finish import film_finish
+from fableframe.finish import film_finish, thread_safe
 
 from .scene import CHASE, INTRO, PASS, PEEP, VOTE
 
@@ -180,6 +180,7 @@ def overlay(t):
     return Image.alpha_composite(shade(split), layer)
 
 
+@thread_safe
 def composite(frame, t):
     frame = film_finish(frame)
     art = overlay(t)

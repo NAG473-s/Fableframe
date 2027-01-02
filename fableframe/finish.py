@@ -4,6 +4,16 @@
 from PIL import Image, ImageChops, ImageFilter
 
 
+def thread_safe(composite):
+    """Allow a reentrant compositor to share an interpreter on fully cached takes.
+
+    The callback receives a private image. It must not depend on frame order or
+    mutate shared state without synchronizing it.
+    """
+    composite.__fableframe_thread_safe__ = True
+    return composite
+
+
 def film_finish(frame):
     """Suppress high-contrast subpixel shimmer while keeping broad gradients crisp."""
     luma = frame.convert("L")

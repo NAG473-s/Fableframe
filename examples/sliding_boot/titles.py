@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 
 from examples.test663.cards import text
 from fableframe.animation import ease
-from fableframe.finish import film_finish
+from fableframe.finish import film_finish, thread_safe
 
 from .scene import BOTH, EYES, FIRST, FREEZE, HINT, INTRO, OUT, SECOND, SLOW
 
@@ -185,6 +185,7 @@ def overlay(t):
     return layer
 
 
+@thread_safe
 def composite(frame, t):
     frame = film_finish(frame)
     art = Image.alpha_composite(depth(t < FIRST or HINT <= t < SLOW), overlay(t))

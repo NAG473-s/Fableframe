@@ -150,7 +150,7 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 
 | Option | Effect |
 | --- | --- |
-| `--jobs 4` | Prepare frames and composite overlays in four independent processes. Longer exposures start first. A small queue passes the finished images to the encoder in timeline order. The default is one process. |
+| `--jobs 4` | Prepare plates with four processes and finish cached frames with up to four workers. Longer exposures start first. A bounded queue passes frames to the encoder in timeline order. The default is one job. |
 | `--ss 2` | Render at twice the width and height for four spatial samples per output pixel. |
 | `--samples 12` | Integrate twelve samples in linear RGB, each with its own subpixel offset and shutter time. |
 | `--shutter 90` | Set a 90° shutter for one quarter of a frame of motion blur. Zero freezes the motion within each exposure. |
@@ -162,6 +162,19 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 | `--cache DIR` | Choose the cache root. |
 
 For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Parallel compositing requires an importable function whose output depends only on the current frame and time. Use one job for effects that rely on earlier frames. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison. The [capacity probe](benchmarks/README.md#estimate-the-cost-of-a-new-render) estimates time and optional compute cost from full-resolution samples across all nine shots on the current machine.
+
+Use `@thread_safe` from `fableframe.finish` on a compositor that can run
+concurrently in one interpreter. The included films opt in. When all plates
+in the requested range are ready, readers open separate images, keep the
+already loaded compositor and pass RGB frames directly to the encoder.
+This also works for clean plates. Avoid mutating shared caches or reading
+changing files in a callback. For example, each title worker owns its own
+FreeType faces. A missing plate during this pass stops the export.
+
+Rendering new plates still uses isolated workers that verify source hashes
+at startup. Unmarked overlays keep their separate processes. Start a new
+production for source edits and pin the scene, audio and assets for the
+duration of each run. See the [finishing measurements](benchmarks/README.md#finishing-prepared-frames).
 
 ### Review a cut
 

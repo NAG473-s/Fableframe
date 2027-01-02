@@ -5,7 +5,7 @@ import numpy as np
 
 from fableframe import CameraTrack, Exposure, Lamp, Lighting, Shot, Timeline, merge, orbit, pull_focus
 from fableframe.animation import ease
-from fableframe.finish import film_finish
+from fableframe.finish import film_finish, thread_safe
 
 from .costume import traveller
 from .firelight import lantern, sparks
@@ -132,5 +132,6 @@ def exposure(t):
     return Exposure(10, 120, 12)
 
 
+@thread_safe
 def composite(frame, t):
     return film_finish(frame)

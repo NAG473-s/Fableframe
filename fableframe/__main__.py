@@ -42,7 +42,7 @@ def main():
     parser.add_argument("--indirect", type=int, help="Indirect rays per lighting probe, 0 to 128")
     parser.add_argument("--draft", action="store_true", help="Fewer light and lens samples")
     parser.add_argument(
-        "--jobs", type=int, default=1, help="Prepare plates or composite frames in parallel processes"
+        "--jobs", type=int, default=1, help="Prepare plates or composite frames in parallel"
     )
     parser.add_argument("--cache", type=Path, default=Path("renders/plates"))
     parser.add_argument("--clean-plate", action="store_true", help="Skip screen overlays")

@@ -6,7 +6,7 @@ import os
 import tempfile
 from bisect import bisect_right
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from contextlib import closing
 from dataclasses import dataclass, field, fields, replace
 from hashlib import sha256
@@ -185,14 +185,18 @@ class Production:
             stamp += "_" + self.shots[bisect_right(self.take.cuts, t)]
         return self.cache / f"{stamp}_{profile.samples}_{profile.shutter:.17g}_{profile.indirect}.png"
 
+    @staticmethod
+    def _read(path):
+        with Image.open(path) as image:
+            image.load()
+            return image
+
     def plate(self, t):
         if not math.isfinite(t) or t < 0 or t >= self.take.scene.DURATION:
             raise ValueError("Time is outside the film")
         path = self.path(t)
         if path.is_file():
-            with Image.open(path) as image:
-                image.load()
-                return image
+            return self._read(path)
         image = self.take.exposure(t).integrate(self.take, t)
         atomic_png(path, image)
         return image
@@ -297,26 +301,46 @@ class Production:
                 )
                 last = now
 
+    def _finish(self, i):
+        # Never render from a reader thread. A cache entry removed during
+        # export is an error, even if a different scene could rebuild it.
+        t = self.take.at(i)
+        image = self._read(self.path(t))
+        return self.composite(image, t) if self.composite else image
+
     def frames(self, jobs=1, *, span=None):
         """Yield final RGB frames in edit order with bounded lookahead.
 
-        Parallel compositors must be importable, independent functions. When
-        no overlay is requested, read the cached PNGs in the encoder process.
+        Fully cached frames can share this interpreter for plain reads and
+        explicitly thread-safe overlays. All other parallel compositors must
+        be importable, independent functions.
         """
         if not isinstance(jobs, int) or jobs < 1:
             raise ValueError("Use a positive number of parallel jobs")
         indices = self._indices(span)
         jobs = min(jobs, len(indices))
-        if jobs == 1 or self.composite is None:
+        share = (
+            self.composite is None
+            or getattr(self.composite, "__fableframe_thread_safe__", False) is True
+        )
+        if jobs > 1 and share and all(self.path(self.take.at(i)).is_file() for i in indices):
+            # Keep the loaded scene and compositor together. Avoid importing
+            # edited sources and serializing entire RGB frames a second time.
+            executor = ThreadPoolExecutor(max_workers=jobs)
+            finish = self._finish
+        elif jobs > 1 and self.composite is not None:
+            executor = self._pool(jobs, self.composite)
+            finish = composite_one
+        else:
             for i in indices:
                 yield self.frame(self.take.at(i))
             return
-        with self._pool(jobs, self.composite) as pool:
+        with executor as pool:
             # One frame on deck per worker, plus the next one to be encoded.
             # Waiting in submission order keeps slow frames in their place.
             pending = deque()
             for i in indices:
-                pending.append(pool.submit(composite_one, i))
+                pending.append(pool.submit(finish, i))
                 if len(pending) > jobs:
                     yield pending.popleft().result()
             while pending:

@@ -9,7 +9,7 @@ import numpy as np
 from examples.test663.actors import Action, animate
 from fableframe import Exposure, Expression, GazeTrack, Lamp, Mouth, Shot, Timeline, merge
 from fableframe.animation import blink, curve, ease
-from fableframe.finish import film_finish
+from fableframe.finish import film_finish, thread_safe
 from fableframe.geometry import transform
 
 from . import SOURCES as TOURNAMENT
@@ -293,5 +293,6 @@ def exposure(t):
     return Exposure(10, 104, 12)
 
 
+@thread_safe
 def composite(frame, t):
     return film_finish(frame)

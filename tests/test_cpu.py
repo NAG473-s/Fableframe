@@ -5,13 +5,16 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from threading import Barrier, get_ident
+from types import ModuleType
 from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
 
 from examples import pose_study
-from fableframe import Camera, Lighting, Material, Mesh, merge, render
+from fableframe import Camera, FrameRange, Lighting, Material, Mesh, merge, render
+from fableframe.finish import thread_safe
 from fableframe.geometry import ball, surface
 from fableframe.production import Production, Take, atomic_png, worker_threads
 from fableframe.renderer import _load
@@ -70,6 +73,63 @@ class Processor(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Invalid graphic"):
                 scene.video(out, jobs=2)
             self.assertEqual(out.read_bytes(), b"previous movie")
+
+    def test_cached_composites_use_the_loaded_revision_even_after_an_edit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "show.py"
+            script.write_text("DURATION = 4\n")
+            show = ModuleType("show")
+            show.__file__ = str(script)
+            show.DURATION = 4
+            take = Take(show, (32, 24), 1)
+            latch = Barrier(2, timeout=5)
+            span = FrameRange(1, 3)
+            seen = set()
+
+            @thread_safe
+            def marked(frame, t):
+                seen.add(get_ident())
+                latch.wait()
+                return stamp(frame, t)
+
+            production = Production(take, folder, marked)
+            for i in span.indices(take):
+                atomic_png(production.path(i), Image.new("RGB", take.size, (1, 150, i)))
+            script.write_text("DURATION = 4\n# next revision\n")
+            # A new production must not discover plates from the old script.
+            fresh = Production(take, folder, marked)
+            self.assertNotEqual(production.cache, fresh.cache)
+            self.assertFalse(fresh.path(1).exists())
+            with patch.object(production, "_pool", side_effect=AssertionError):
+                frames = list(production.frames(jobs=4, span=span))
+                self.assertEqual(len(seen), 2)
+                self.assertEqual([im.getpixel((0, 0))[0] for im in frames], [20, 40])
+                production.composite = None
+                clean = list(production.frames(jobs=2, span=span))
+                self.assertEqual([im.getpixel((0, 0))[2] for im in clean], [1, 2])
+
+    def test_reader_threads_never_render_a_plate_that_disappears(self):
+        with tempfile.TemporaryDirectory() as folder:
+            take = Take(pose_study, (32, 24), 1, draft=True)
+            production = Production(take, folder)
+            for i in range(take.count):
+                atomic_png(production.path(i), Image.new("RGB", take.size))
+            with (
+                patch.object(production, "_read", side_effect=FileNotFoundError),
+                patch.object(production, "plate", side_effect=AssertionError),
+                self.assertRaises(FileNotFoundError),
+            ):
+                list(production.frames(jobs=2))
+
+    def test_incomplete_cache_keeps_process_isolation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            take = Take(pose_study, (32, 24), 1, draft=True)
+            production = Production(take, folder, thread_safe(lambda image, t: image))
+            with (
+                patch.object(production, "_pool", side_effect=RuntimeError("new workers")),
+                self.assertRaisesRegex(RuntimeError, "new workers"),
+            ):
+                list(production.frames(jobs=2))
 
     def test_thread_budget(self):
         for limit, workers, threads in [

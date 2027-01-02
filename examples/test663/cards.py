@@ -3,6 +3,7 @@
 
 from functools import lru_cache
 from math import cos, radians, sin
+from threading import Lock, local
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -20,8 +21,7 @@ CLICK = 10.655
 W, H = 810, 1440
 
 
-@lru_cache(maxsize=256)
-def font(size, mono=False, italic=False):
+def _open_font(size, mono, italic):
     if mono:
         names = ("DejaVuSansMono-Bold.ttf", "LiberationMono-Bold.ttf")
     elif italic:
@@ -38,6 +38,19 @@ def font(size, mono=False, italic=False):
         except OSError:
             pass
     raise FileNotFoundError("Install the Open Sans and DejaVu Sans Mono fonts")
+
+
+class _Fonts(local):
+    def __init__(self):
+        # FreeType faces own mutable glyph slots. Retain one cache per worker.
+        self.get = lru_cache(maxsize=256)(_open_font)
+
+
+_fonts = _Fonts()
+
+
+def font(size, mono=False, italic=False):
+    return _fonts.get(size, mono, italic)
 
 
 def text(
@@ -81,8 +94,18 @@ def star(draw, x, y, r, fill):
     draw.polygon([(x + r * dx, y + r * dy) for dx, dy in shape], fill)
 
 
-@lru_cache(maxsize=2)
+_art_lock = Lock()
+
+
 def card(heal):
+    # lru_cache allows concurrent misses. Render a given enamel relief once
+    # even when several frames need the same card on the first beat.
+    with _art_lock:
+        return _card(heal)
+
+
+@lru_cache(maxsize=2)
+def _card(heal):
     """The second card physically covers the suffix and the target medallion."""
     art = card_art.image(heal)
     if heal:

@@ -7,7 +7,7 @@ from math import cos, pi, sin
 from PIL import Image, ImageDraw
 
 from fableframe.animation import ease
-from fableframe.finish import film_finish
+from fableframe.finish import film_finish, thread_safe
 
 from .cards import GILT, INK, IVORY, MINT, RED, YELLOW, H, W, deal, text
 
@@ -155,6 +155,7 @@ def verdict(layer, t):
     opacity(layer, ease(t, 21.21, 21.31))
 
 
+@thread_safe
 def composite(frame, seconds):
     """Keep vector edges and type crisp at delivery resolution."""
     frame = Image.alpha_composite(film_finish(frame).convert("RGBA"), shade(frame.size))
