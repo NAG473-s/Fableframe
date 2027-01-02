@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: LicenseRef-Fableframe-Production
 """The Firefly. A silent character and lighting study in five shots."""
 
+import numpy as np
+
 from fableframe import CameraTrack, Exposure, Lamp, Lighting, Shot, Timeline, merge, orbit, pull_focus
 from fableframe.animation import ease
 from fableframe.finish import film_finish
@@ -81,21 +83,44 @@ def scene(t):
         beam=55,
         feather=0.47,
     )
+    # A cool card on the shadow side keeps a little colour in the face.
+    # Feather both sources towards the collar so the beetle still lights
+    # the hand, and ride the rig through camera cuts without a lighting pop.
+    anchor = actor.eyes
+    card = Lamp(
+        np.add(anchor, (-0.762, -0.911, 0.253)),
+        (0.214, 0.386, 0.727),
+        0.345,
+        reach=1.98,
+        target=anchor,
+        beam=46,
+        feather=0.56,
+    )
+    hair_light = Lamp(
+        np.add(anchor, (-0.827, 0.242, 0.52)),
+        (0.531, 0.66, 1.174),
+        0.168,
+        reach=1.83,
+        target=anchor,
+        beam=39,
+        feather=0.48,
+    )
     light = Lighting(
         sky=(0.026, 0.075, 0.223),
         haze=(0.033, 0.081, 0.147),
-        key=(-0.62, -0.86, 0.394),
+        key=(0.87, -0.483, 0.601),
+        key_radius=0.294,
         sun=(1.03, 0.49, 0.574),
-        key_color=(0.74, 0.804, 1.01),
+        key_color=(1.174, 0.936, 0.871),
         sun_color=(2.83, 1.132, 0.525),
         exposure=0.96,
-        ambient=0.51,
+        ambient=0.451,
         bloom=0.267,
         fog=0.052,
         mist=0.018,
-        subsurface=0.007,
+        subsurface=0.00385,
         clouds=0.043,
-        lamps=(glow, edge, *lamps),
+        lamps=(glow, edge, card, hair_light, *lamps),
     )
     mesh = merge([environment, traveller(actor, t, footprints), beetle, sparks(t, camera)])
     return mesh, camera, light
