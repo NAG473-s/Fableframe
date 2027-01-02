@@ -355,6 +355,25 @@ for refitting hair to a smaller head. Both rigs must use Fableframe's model
 axes. Inspect folds and volume after major changes in proportions. Refit
 keeps the original shading normals.
 
+### Contact with a tool
+
+To plant a hammer face on a shield, express the point on the hammer in
+wrist coordinates. The solver works back from that point to the wrist,
+keeping the prop and fingers attached throughout the swing.
+
+```python
+contact = pose.reach_offset(
+    "shoulder.R", "elbow.R", "wrist.R",
+    shield_center, elbow_guide, offset=(0.08, -0.02, -0.42),
+)
+```
+
+The target and elbow guide use world coordinates. The wrist keeps its
+world orientation unless you pass a rotation matrix with `axes=`. A partial
+`weight` blends the two arm joints locally and the wrist in world space.
+The result is the actual point on the tool. Compare it with the requested
+position to detect an unreachable target before placing sparks or decals.
+
 ### Fitted sleeves and joint folds
 
 Use `fableframe.geometry.bend(points, direction, span=0.018, clearance=0.006)`

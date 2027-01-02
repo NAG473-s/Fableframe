@@ -164,6 +164,59 @@ class SkeletonTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 p.axial_twist("wrist.R")
 
+    def test_offset_reach_hits_a_point_on_the_prop_in_world_space(self):
+        p = self.body.pose(at=(1, 2, 0), rot=(0, 0, 35))
+        chain = "shoulder.R", "elbow.R", "wrist.R"
+        p.turn("wrist.R", (-22, 43, 7))
+        axes = p.matrix("wrist.R")[:3, :3]
+        offset = np.array((0.291, -0.02, 0.172))
+        target = p.point("shoulder.R") + (0.03, -0.3, -0.14) + axes @ offset
+        pole = (0, 1, 0)
+        actual = p.reach_offset(*chain, target, pole, offset)
+        np.testing.assert_allclose(actual, target, atol=2e-6)
+        np.testing.assert_allclose(p.matrix("wrist.R")[:3, :3], axes, atol=2e-6)
+        np.testing.assert_allclose(p.point("wrist.R", offset), actual)
+        before = p.world.copy()
+        p.reach_offset(*chain, target, pole, offset, axes=np.eye(3), weight=0)
+        np.testing.assert_array_equal(before, p.world)
+
+    def test_offset_reach_blends_world_rotation_and_reports_clipping(self):
+        chain = "shoulder.L", "elbow.L", "wrist.L"
+        offset = (0.5, 0, 0)
+        axes = transform(rot=(0, 0, -120))[:3, :3]
+        for weight in (0.125, 0.5, 1):
+            p = self.body.pose()
+            contact = p.point("shoulder.L") + (0.2, -0.3, -0.11) + axes @ offset
+            actual = p.reach_offset(*chain, contact, (1, 0, 0), offset, axes=axes, weight=weight)
+            expected = transform(rot=(0, 0, -120 * weight))[:3, :3]
+            np.testing.assert_allclose(p.matrix("wrist.L")[:3, :3], expected, atol=1e-6)
+            if weight == 1:
+                np.testing.assert_allclose(actual, contact, atol=1e-6)
+        actual = p.reach_offset(*chain, (18, 0, 1), (0, -1, 0), offset)
+        np.testing.assert_allclose(actual, p.point("wrist.L", offset))
+        self.assertLess(actual[0], 2)
+        extent = sum(np.linalg.norm(self.body.offset[self.body.index[name]]) for name in chain[1:])
+        self.assertAlmostEqual(np.linalg.norm(p.point(chain[2]) - p.point(chain[0])), extent)
+
+    def test_offset_reach_rejects_bad_inputs_before_moving_the_arm(self):
+        p = self.body.pose()
+        before = p.world.copy()
+        args = "shoulder.L", "elbow.L", "wrist.L"
+        for invalid in (
+            {"target": (1, 2)},
+            {"offset": (1, 0, np.inf)},
+            {"axes": np.diag((1, -1, 1))},
+            {"axes": np.diag((2, 1, 1))},
+            {"axes": np.eye(4)},
+            {"axes": np.full((3, 3), np.nan)},
+            {"weight": 1.1},
+            {"pole": (1, 2, np.nan)},
+        ):
+            options = {"target": (1, 0, 0), "pole": (0, 1, 0), "offset": (0.04, 0, 0)} | invalid
+            with self.assertRaises(ValueError):
+                p.reach_offset(*args, **options)
+            np.testing.assert_array_equal(p.world, before)
+
     def test_orientation(self):
         for axes in (basis((0, -1, 0)), align((0, 1, 0), (0, -1, 0)), basis((1, 0, -2))):
             np.testing.assert_allclose(axes @ axes.T, np.eye(3), atol=1e-8)

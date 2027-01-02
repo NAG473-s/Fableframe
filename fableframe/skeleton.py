@@ -266,6 +266,36 @@ class Pose:
         self._update(a)
         return self.point(end)
 
+    def reach_offset(self, start, middle, end, target, pole, offset, *, axes=None, weight=1):
+        """Guide a point on the last joint or its rigid prop to a world target.
+
+        Express the offset in the end joint's local frame. By default the
+        joint keeps its world orientation. Supply three world axes to turn
+        the prop as the limb reaches. Return the actual contact point, even
+        if the requested position is out of reach.
+        """
+        _check_weight(weight)
+        frame = self.matrix(end)[:3, :3]
+        goal, offset = np.asarray(target, float), np.asarray(offset, float)
+        if goal.shape != (3,) or offset.shape != (3,) or not np.isfinite((goal, offset)).all():
+            raise ValueError("Expected finite contact and offset vectors")
+        desired = frame if axes is None else np.asarray(axes, float)
+        if (
+            desired.shape != (3, 3)
+            or not np.isfinite(desired).all()
+            or np.max(abs(desired.T @ desired - np.eye(3))) > 1e-5
+            or np.linalg.det(desired) <= 0
+        ):
+            raise ValueError("Contact axes must be a proper rotation")
+        # Work backwards from the contact to the required wrist or ankle.
+        # Rotate the end joint in world space so the hand does not swing
+        # through a resting prop as the elbow changes direction.
+        self.reach(start, middle, end, goal - desired @ offset, pole, weight=weight)
+        if weight:
+            orientation = desired if weight == 1 else _blend_rotation(frame, desired, weight)
+            self.orient(end, orientation)
+        return self.point(end, offset)
+
     def axial_twist(self, joint, *, reference=0):
         """Read the local rotation around +Z after removing the swing.
 
