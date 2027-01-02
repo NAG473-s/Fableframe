@@ -3,6 +3,7 @@
 
 import argparse
 import tempfile
+from decimal import Decimal
 from functools import partial
 from importlib import import_module
 from pathlib import Path
@@ -10,7 +11,7 @@ from pathlib import Path
 from ..__main__ import resolution
 from ..edit import FrameRange
 from ..production import Production, Take
-from .dispatch import RESERVE, Allowance, dispatch, invoke, pending
+from .dispatch import RESERVE, Allowance, Meter, dispatch, invoke, pending
 from .package import SCENES, bundle
 from .remote import clients, temporary_worker
 
@@ -81,7 +82,8 @@ def main():
             bundle(take, path)
             aws = clients(args.profile)
             with temporary_worker(aws, path, take, args.jobs) as name:
-                call = partial(invoke, aws["lambda"], name)
+                meter = Meter()
+                call = partial(invoke, aws["lambda"], name, meter=meter)
 
                 def progress(index, stored, actual, spent):
                     status = "stored" if stored else "oversize, left local"
@@ -95,6 +97,8 @@ def main():
                 n = dispatch(production, work[:1], call, allowance, 1, progress)
                 if n:
                     n += dispatch(production, work[1:], call, allowance, args.jobs, progress)
+        print(meter.summary())
+        print(f"Cumulative estimate before tax or credits USD {Decimal(allowance.spent) / 10**9:.9f}")
     print(f"Received {n}/{len(work)}. Use the normal local render command to finish.")
 
 

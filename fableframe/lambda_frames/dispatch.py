@@ -7,8 +7,10 @@ import os
 import re
 import tempfile
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 
 from ..parts import verify_plate
 from .worker import MAX_PNG, MAX_RESPONSE, request
@@ -33,20 +35,57 @@ def cost(ms, size):
 RESERVE = cost(MAX_MS, WIRE_LIMIT)
 
 
-def charge(log, size):
-    """Unknown execution times consume a whole reservation, including output."""
+def billed_ms(log):
+    """Extract one complete report without recording identifiers or log output."""
     try:
         tail = base64.b64decode(log, validate=True)
     except (ValueError, TypeError):
-        return RESERVE
+        return None
+    if len(re.findall(rb"^REPORT RequestId:", tail, re.MULTILINE)) != 1:
+        return None
     reports = re.findall(
-        rb"^REPORT RequestId:[^\n]*?Billed Duration:\s*(\d+) ms\s+Memory Size:\s*(\d+) MB",
+        rb"^REPORT RequestId:[^\n]*?Billed Duration:[ \t]*(\d{1,9}) ms[ \t]+Memory Size:[ \t]*(\d{1,6}) MB",
         tail,
         re.MULTILINE,
     )
     if len(reports) != 1 or int(reports[0][1]) != MEMORY or int(reports[0][0]) <= 0:
-        return RESERVE
-    return cost(int(reports[0][0]), size + 64_000)
+        return None
+    return int(reports[0][0])
+
+
+def _debit(ms, size):
+    return RESERVE if ms is None else cost(ms, size + 64_000)
+
+
+def charge(log, size):
+    """Unknown execution times consume a whole reservation, including output."""
+    return _debit(billed_ms(log), size)
+
+
+class Meter:
+    """Only numeric totals for this batch. The journal separately enforces the allowance."""
+
+    def __init__(self):
+        self._lock = Lock()
+        self.responses = self.missing = self.ms = self.payload = 0
+
+    def add(self, ms, size):
+        with self._lock:
+            self.responses += 1
+            self.payload += size
+            if ms is None:
+                self.missing += 1
+            else:
+                self.ms += ms
+
+    def summary(self):
+        with self._lock:
+            usage = Decimal(self.ms * MEMORY) / 1_024_000
+            return (
+                f"Batch responses {self.responses}, {self.payload} payload bytes, "
+                f"{usage:.3f} GB-s from {self.responses - self.missing} reports, "
+                f"{self.missing} unverified reports at full reservation."
+            )
 
 
 def pending(production, span=None):
@@ -88,7 +127,7 @@ def receive(production, index, reply):
     return True
 
 
-def invoke(client, name, event):
+def invoke(client, name, event, *, meter=None):
     """One synchronous request. The caller must disable automatic SDK retries."""
     result = client.invoke(
         FunctionName=name,
@@ -103,7 +142,11 @@ def invoke(client, name, event):
         stream.close()
     if result.get("FunctionError") or result["StatusCode"] != 200 or len(data) > MAX_RESPONSE:
         raise RuntimeError("Renderer invocation failed or exceeded its response limit")
-    return json.loads(data), charge(result.get("LogResult"), len(data))
+    reply = json.loads(data)
+    ms = billed_ms(result.get("LogResult"))
+    if meter is not None:
+        meter.add(ms, len(data))
+    return reply, _debit(ms, len(data))
 
 
 class Allowance:

@@ -410,6 +410,13 @@ retries are disabled. The first call runs alone. An oversized PNG stays on
 the local work list. Completed responses enter the normal cache only after
 checking the take, frame, filename, digest, size, mode and PNG stream.
 
+After a successful run the launcher prints the number of responses, total
+payload bytes and billed GB-seconds for this batch, including its initial
+test. These figures exclude any previous runs. A missing or ambiguous report
+counts against the allowance at the full reservation and is excluded from
+the measured compute time. The separate dollar estimate includes every run
+that reused this journal. No raw Lambda reports are stored in the ledger.
+
 The [cost model](fableframe/lambda_frames/dispatch.py) uses conservative
 December 2026 Stockholm prices without free allowances or credits. This is
 a local estimate before tax. AWS rates can change and this journal cannot

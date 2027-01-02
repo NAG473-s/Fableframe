@@ -109,6 +109,116 @@ class LambdaFrames(unittest.TestCase):
         self.assertEqual(api.invoke.call_count, 1)
         self.assertTrue(api.invoke.return_value["Payload"].closed)
 
+    def test_batch_meter_tracks_billed_time_and_wire_length_without_changing_the_debit(self):
+        api = Mock()
+        report = b"REPORT RequestId: private-key\tBilled Duration: 1544 ms\tMemory Size: 2048 MB"
+        payload = b'{"ok":   true}'
+        meter = d.Meter()
+        for log in (report, report + b"\n" + report, b"missing"):
+            api.invoke.return_value = {
+                "StatusCode": 200,
+                "LogResult": base64.b64encode(log),
+                "Payload": io.BytesIO(payload),
+            }
+            result, debit = d.invoke(api, "film", self.event, meter=meter)
+            self.assertEqual(result, {"ok": True})
+            self.assertEqual(debit, d.cost(1544, len(payload) + 64000) if log == report else d.RESERVE)
+        summary = meter.summary()
+        self.assertIn(f"3, {len(payload) * 3} payload bytes", summary)
+        self.assertIn("3.088 GB-s", summary)
+        self.assertIn("2 unverified reports", summary)
+        self.assertNotIn("private-key", summary)
+
+    def test_invalid_or_partial_reports_never_release_funds(self):
+        for body in (
+            b"0 ms Memory Size: 2048 MB",
+            b"510 ms Memory Size: 1024 MB",
+            b"98 ms\nMemory Size: 2048 MB",
+            b"1" * 5000 + b" ms Memory Size: 2048 MB",
+            b"13 ms Memory Size: 2048",
+            b"13 ms Memory Size: 2048 MB\nREPORT RequestId: q unrecognised",
+        ):
+            log = base64.b64encode(b"REPORT RequestId: xyz\tBilled Duration: " + body)
+            self.assertIsNone(d.billed_ms(log))
+            self.assertEqual(d.charge(log, 1000), d.RESERVE)
+        overrun = f"REPORT RequestId: xyz Billed Duration: {d.MAX_MS + 1} ms Memory Size: 2048 MB"
+        self.assertGreater(d.charge(base64.b64encode(overrun.encode()), worker.MAX_RESPONSE), d.RESERVE)
+
+    def test_batch_meter_concurrent_responses(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        meter = d.Meter()
+        with ThreadPoolExecutor(7) as pool:
+            list(pool.map(meter.add, [92108, 80011, 130202, None] * 40, [70213] * 160))
+        self.assertEqual((meter.responses, meter.missing, meter.payload), (160, 40, 70213 * 160))
+        self.assertEqual(meter.ms, (92108 + 80011 + 130202) * 40)
+        self.assertIn("24185.680 GB-s", meter.summary())
+
+    def test_batch_summary_keeps_the_pilot_and_resume_costs_separate(self):
+        from fableframe.lambda_frames.__main__ import main
+
+        root = self.root / "cli"
+        args = [
+            "fableframe.lambda_frames",
+            "examples.pose_study",
+            "--draft",
+            "--size",
+            "48x72",
+            "--frames",
+            "0",
+            "3",
+            "--jobs",
+            "2",
+            "--profile",
+            "local-test",
+            "--run",
+            "--ledger",
+            str(self.ledger),
+            "--cents",
+            "3",
+            "--cache",
+            str(root),
+        ]
+        client = Mock()
+        report = b"REPORT RequestId: example\tBilled Duration: 1544 ms\tMemory Size: 2048 MB"
+        sizes = []
+
+        def response(**options):
+            event = json.loads(options["Payload"])
+            payload = json.dumps(worker.render(self.p, event)).encode()
+            sizes.append(len(payload))
+            return {
+                "StatusCode": 200,
+                "LogResult": base64.b64encode(report),
+                "Payload": io.BytesIO(payload),
+            }
+
+        client.invoke.side_effect = response
+        with (
+            patch("fableframe.lambda_frames.__main__.clients", return_value={"lambda": client}),
+            patch("fableframe.lambda_frames.__main__.bundle"),
+            patch("fableframe.lambda_frames.__main__.temporary_worker") as deploy,
+            patch("sys.stdout", new_callable=io.StringIO) as out,
+        ):
+            with patch("sys.argv", [*args, "--limit", "1"]):
+                main()
+            self.assertIn("Batch responses 1,", out.getvalue())
+            self.assertIn("3.088 GB-s", out.getvalue())
+            out.truncate(0)
+            out.seek(0)
+            with patch("sys.argv", args):
+                main()
+                main()
+        self.assertEqual(deploy.call_count, 2)
+        self.assertEqual(client.invoke.call_count, 3)
+        self.assertIn("Batch responses 2,", out.getvalue())
+        self.assertIn("6.176 GB-s", out.getvalue())
+        total = sum(d.cost(1544, size + 64000) for size in sizes)
+        self.assertIn(f"USD 0.{total:09}", out.getvalue())
+        self.assertNotIn("RequestId", out.getvalue())
+        self.assertNotIn("local-test", out.getvalue())
+        self.assertEqual(sum(map(int, self.ledger.read_text().splitlines())), total)
+
     def test_reservations_persist_and_block_double_spending(self):
         with d.Allowance(self.ledger, 1) as budget:
             self.assertTrue(budget.reserve())
