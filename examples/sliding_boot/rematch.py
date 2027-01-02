@@ -111,7 +111,7 @@ def play(t, second, paired=False, background=None):
     k = drill(t, second)
     camera = drill_camera(t, paired)
     parts = [
-        fencer(k, t).moved(FACING),
+        fencer(k, t, drill, 3.0).moved(FACING),
         *(yard(t) if background is None else background),
         pollen(camera, t),
     ]
@@ -135,7 +135,13 @@ def pair(t):
         focus=(0, -0.193, 1.442),
         roll=-1.21 + 1.66 * u,
     )
-    parts = [*yard(t), *(fencer(k, t).moved(STATIONS[i]) for i, k in enumerate(knights))]
+    parts = [
+        *yard(t),
+        *(
+            fencer(k, t, rehearsal.performance, rehearsal.DURATION).moved(STATIONS[i])
+            for i, k in enumerate(knights)
+        ),
+    ]
     return merge(parts), camera, courtyard_lights(knights)
 
 
@@ -178,9 +184,13 @@ def closeups(t, last=False):
             light = replace(light, lamps=(*light.lamps, floor))
     views = []
     background = yard(t)
+    action, duration = (
+        (after.reaction, DURATION - OUT) if last else (rehearsal.performance, rehearsal.DURATION)
+    )
     for i, k in enumerate(knights):
         camera = portrait_camera(t, k, last)
-        parts = [*background, fencer(k, t).moved(STATIONS[i]), pollen(camera, t)]
+        actor = fencer(k, t, action, duration)
+        parts = [*background, actor.moved(STATIONS[i]), pollen(camera, t)]
         views.append((merge(parts), camera, light))
     return StackedViews(tuple(views))
 

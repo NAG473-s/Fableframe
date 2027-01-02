@@ -8,18 +8,46 @@ import numpy as np
 from PIL import Image
 
 from examples import sliding_boot as film
-from examples.sliding_boot import after, motion, players, rehearsal, rematch
+from examples.sliding_boot import after, motion, players, rehearsal, rematch, silk
 from examples.sliding_boot.boots import base
 from examples.sliding_boot.fencing import TIP, buckler, foil
 from examples.sliding_boot.scene import BOTH, FIRST, FREEZE, HINT, INTRO, OUT, SECOND, moment
 from examples.test663.props import point
 from examples.test663.wardrobe import guards
 from fableframe import project, surface_contact
-from fableframe.geometry import normalize, transform
+from fableframe.geometry import normalize, surface, transform
 from fableframe.production import Take
 
 
 class RematchTests(TestCase):
+    def test_scarf_shares_the_knot_as_the_shoulders_brake(self):
+        tracks = silk.tails(rematch.drill, False, 3.0)
+        self.assertIn("silk.py", rematch.SOURCES)
+        for t in (0, 0.531, 1.22, 1.347, 1.612, 2.67):
+            k = rematch.drill(t, False)
+            root = silk.knot(k)
+            strips = [silk.strip(k, t, track, j) for j, track in enumerate(tracks)]
+            for j, strip in enumerate(strips):
+                centre = strip[:, strip.shape[1] // 2]
+                np.testing.assert_array_equal(centre[0], root)
+                length = np.linalg.norm(np.diff(centre, axis=0), axis=1).sum()
+                self.assertAlmostEqual(length, 0.742 - 0.136 * j)
+                self.assertLess(centre[-1, 2] - root[2], -0.18)
+            # Ignore the first two links inside the knot.
+            pieces = [surface(p[2:], "994444") for p in strips]
+            self.assertIsNone(surface_contact(*pieces))
+        first = tracks[0].at(1.151)
+        late = tracks[0].at(1.693)
+        self.assertGreater((first[-1] - first[0])[1] - (late[-1] - late[0])[1], 0.16)
+        np.testing.assert_array_equal(tracks[0].at(1.151), first)
+
+    def test_short_tail_clears_the_long_one_as_tavi_turns(self):
+        tracks = silk.tails(rehearsal.performance, True, rehearsal.DURATION)
+        for t in (2.417, 2.459, 3.535, 3.598, 3.625):
+            k = rehearsal.performance(t, True)
+            pair = [surface(silk.strip(k, t, tr, j)[2:], "994444") for j, tr in enumerate(tracks)]
+            self.assertIsNone(surface_contact(*pair))
+
     def test_story_uses_the_same_shutter_clock_and_reveal(self):
         take = Take(rematch, rematch.SIZE, rematch.FPS)
         self.assertEqual(take.count, 612)

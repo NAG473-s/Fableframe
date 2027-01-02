@@ -432,7 +432,7 @@ def clothes(second):
     return belt, armor, scarf, tuple(layer.refit(skeleton) for layer in skins)
 
 
-def suit(knight, *, blade=None, guard=None):
+def suit(knight, *, blade=None, guard=None, tails=None):
     if blade is None:
         blade = sword().place(scale=(0.919, 0.937, 0.826))
     if guard is None:
@@ -444,7 +444,9 @@ def suit(knight, *, blade=None, guard=None):
         belt.moved(p.deform_matrix("pelvis")),
         armor.moved(p.deform_matrix("chest")),
         scarf.moved(p.deform_matrix("T2")),
-        *(layer.deform(p) for layer in layers),
+        layers[0].deform(p),
+        layers[1].deform(p) if tails is None else tails,
+        *(layer.deform(p) for layer in layers[2:]),
         guard.moved(actor.shield),
     ]
     boots = []
@@ -469,5 +471,7 @@ def suit(knight, *, blade=None, guard=None):
     )
 
 
-def model(knight, t, *, blade=None, guard=None):
-    return merge([suit(knight, blade=blade, guard=guard), hair(knight, t), portrait(knight)])
+def model(knight, t, *, blade=None, guard=None, tails=None):
+    return merge(
+        [suit(knight, blade=blade, guard=guard, tails=tails), hair(knight, t), portrait(knight)]
+    )

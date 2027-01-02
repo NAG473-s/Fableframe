@@ -109,8 +109,15 @@ A straight sword forced the wrist to bend as the arm extended. Each
 away from the blade. The guard follows the knuckles and the shield has a
 two-point strap to clear the glove. To reuse a lunge, call
 `k = rematch.drill(t, second)` with a time from zero to three seconds and
-pass the result to `fencing.fencer(k, t)`. Use `second=False` for Brin
-and `second=True` for Tavi.
+pass the result to `fencing.fencer(k, t, rematch.drill, 3.0)`. Use
+`second=False` for Brin and `second=True` for Tavi.
+
+The [scarf](examples/sliding_boot/silk.py) follows the actual shoulder
+motion. Its two ends leave the knot at different angles and trail the body
+through the lunge and recovery. Each simulation uses five steps per film
+frame. The replays share the same trajectories, even when individual
+frames render out of order. Calling `fencing.fencer(k, t)` without a
+continuous take keeps the original bone animation.
 
 ```bash
 uv run --frozen python -m fableframe examples.sliding_boot.rematch renders/rematch.mp4 --size 360x640 --draft --jobs 4

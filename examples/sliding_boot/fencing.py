@@ -13,6 +13,7 @@ from fableframe.geometry import ball, hoop, merge, transform, tube
 
 from .boots import RIMS, TEAMS
 from .players import model
+from .silk import silk, tails
 
 # The blade points out of the guard along -Y. The handle through the
 # curled fingers remains on the tool's Z axis, just as on a straight sword.
@@ -88,8 +89,15 @@ def buckler():
     return shield(clearance=0.073).place(scale=0.741)
 
 
-def fencer(knight, t):
-    return model(knight, t, blade=foil(knight.second), guard=buckler())
+def fencer(knight, t, action=None, duration=None):
+    """Supply the continuous take and its length for a simulated scarf."""
+    if (action is None) != (duration is None):
+        raise ValueError("Provide both a performance and its duration")
+    cloth = None
+    if action is not None:
+        tracks = tails(action, bool(knight.second), duration)
+        cloth = silk(knight, t, tracks)
+    return model(knight, t, blade=foil(knight.second), guard=buckler(), tails=cloth)
 
 
 def equip(knight, t, *, drill=False):

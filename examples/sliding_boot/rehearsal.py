@@ -27,7 +27,14 @@ EDIT = Timeline(
     Shot("Back to practice", 1.0, 3.75),
 )
 CUTS, DURATION = EDIT.cuts, EDIT.duration
-SOURCES = ("players.py", "fencing.py", "../sparring/grip.py", "../firefly/portrait.py", *TOURNAMENT)
+SOURCES = (
+    "players.py",
+    "fencing.py",
+    "silk.py",
+    "../sparring/grip.py",
+    "../firefly/portrait.py",
+    *TOURNAMENT,
+)
 STATIONS = (
     transform((-0.758, 0.071, 0), rot=(0, 0, 34)),
     transform((0.758, -0.071, 0), rot=(0, 0, -34)),
@@ -255,7 +262,10 @@ def scene(t):
     knights = cast(t)
     camera = camera_at(t, knights)
     lights = courtyard_lights(knights)
-    parts = [*yard(t), *(fencer(a, t).moved(STATIONS[i]) for i, a in enumerate(knights))]
+    parts = [
+        *yard(t),
+        *(fencer(a, t, performance, DURATION).moved(STATIONS[i]) for i, a in enumerate(knights)),
+    ]
     return merge(parts), camera, lights
 
 
