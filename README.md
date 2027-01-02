@@ -467,6 +467,23 @@ either side. The closest hit within `reach` supplies the three vertex
 indices and their barycentric weights. The pin follows the original
 surface point as the mesh bends. Use a new pin for each new footfall.
 
+### Checking for contact between props
+
+```python
+from fableframe import surface_contact
+
+hit = surface_contact(hammer.moved(right_hand), shield.moved(left_hand))
+if hit is not None:
+    print("Contact in world space", hit)
+```
+
+Pass two meshes in the same space. The native check builds bounds over
+the original triangles, including small details. It returns one shared
+point, which can be a touch along an edge or an overlap of coplanar faces.
+It skips zero-area triangles. A completely enclosed mesh can leave both
+surfaces separate. Sample several times per frame for fast actions.
+An impact between samples can still be missed.
+
 ### Face acting and dialogue
 
 ```python

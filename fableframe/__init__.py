@@ -5,7 +5,7 @@ from .acting import BlendShapes, Expression, GazeTrack, Mouth, VisemeTrack, aim_
 from .animation import SpringTrack
 from .biped import Anatomy, fingers, human_skeleton
 from .camera import CameraTrack, orbit, project, pull_focus, unproject
-from .contact import SurfacePin
+from .contact import SurfacePin, surface_contact
 from .edit import FrameRange, Shot, Timeline
 from .exposure import Exposure, StackedViews
 from .geometry import Material, Mesh, merge
@@ -50,5 +50,6 @@ __all__ = [
     "project",
     "pull_focus",
     "render",
+    "surface_contact",
     "unproject",
 ]

@@ -81,6 +81,8 @@ def _load():
     fn.restype = c_int
     compiled.render_hold.argtypes = [*fn.argtypes, c_void_p, c_int]
     compiled.render_hold.restype = c_int
+    compiled.surface_contact.argtypes = [c_void_p, c_void_p, c_int] * 2 + [c_void_p]
+    compiled.surface_contact.restype = c_int
     finish = compiled.develop_film
     finish.argtypes = [c_void_p, c_void_p, c_int]
     finish.restype = None

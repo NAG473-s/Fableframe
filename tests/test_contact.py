@@ -6,7 +6,7 @@ from math import inf, nan
 
 import numpy as np
 
-from fableframe import Mesh, SurfacePin, merge
+from fableframe import Mesh, SurfacePin, merge, surface_contact
 from fableframe.geometry import ball, surface, transform
 
 
@@ -74,3 +74,76 @@ class SurfacePinTests(unittest.TestCase):
             sphere = ball((0, 0, 0), size, "bf4e39", n=24)
             pin = SurfacePin.cast(sphere, (-size * 2, 0, 0), (1, 0, 0))
             np.testing.assert_allclose(pin.point(sphere), (-size, 0, 0), atol=1e-7 * size)
+
+
+class SurfaceContactTests(unittest.TestCase):
+    def setUp(self):
+        self.plane = self.triangle([(0, 0, 0), (1, 0, 0), (0, 1, 0)])
+
+    @staticmethod
+    def triangle(points):
+        vertices = np.zeros((3, 12))
+        vertices[:, :3] = points
+        return Mesh(vertices, np.array([[0, 1, 2]], dtype=np.int64))
+
+    def test_interior_and_reversed_order(self):
+        other = self.triangle([(0.25, 0.25, -1), (0.25, 0.25, 1), (0.25, 1, 0)])
+        for first, second in ((self.plane, other), (other, self.plane)):
+            point = surface_contact(first, second)
+            np.testing.assert_allclose(point[[0, 2]], [0.25, 0], atol=1e-14)
+            self.assertTrue(0.25 <= point[1] <= 0.75)
+            self.assertIsNone(surface_contact(first, second.place((0, 0, 2))))
+
+    def test_coplanar_and_parallel(self):
+        for points in [
+            [(0.1, 0.1, 0), (0.1, 0.2, 0), (0.2, 0.1, 0)],
+            [(1, 0, 0), (0.6, 0.4, 0), (1, 1, 0)],
+            [(-1, 0, 0), (0, 0, 0), (0, -1, 0)],
+            [(-1, 0.5, 0), (0.7, -0.1, 0), (0.4, 1, 0)],
+        ]:
+            other = self.triangle(points)
+            self.assertIsNotNone(surface_contact(self.plane, other))
+            self.assertIsNone(surface_contact(self.plane, other.place((0, 0, 0.0001))))
+        beyond = self.triangle([(0.6, 0.6, 0), (1, 1, 0), (0.9, 0.6, 0)])
+        self.assertIsNone(surface_contact(self.plane, beyond))
+
+    def test_tilted_shared_vertex_and_non_contiguous_inputs(self):
+        other = self.triangle([(0.125, 0.375, 0), (1, 2, 1), (0.5, 0, 1)])
+        for scale in [1e-6, 1, 1e5]:
+            matrix = transform((0.77 * scale, -0.25 * scale, 0.25 * scale), (23, 34, -12), scale)
+            a, b = self.plane.moved(matrix), other.moved(matrix)
+            a.faces = a.faces[:, ::-1]
+            np.testing.assert_allclose(surface_contact(a, b), b.vertices[0, :3], atol=1e-10 * scale)
+
+    def test_curved_surfaces_and_containment(self):
+        sphere = ball((0, 0, 0), 1, "00ff88", n=29)
+        self.assertIsNone(surface_contact(sphere, sphere.place(scale=0.28)))
+        self.assertIsNone(surface_contact(sphere, sphere.place((1.7, 1.7, 0))))
+        for x, y, z in [(1.68, 0, 0), (-0.78, 0.44, 0.55), (0, 0, 1.9)]:
+            p = surface_contact(sphere, sphere.place((x, y, z)))
+            for center in [(0, 0, 0), (x, y, z)]:
+                self.assertAlmostEqual(np.linalg.norm(p - center), 1, delta=0.024)
+
+    def test_empty_or_degenerate(self):
+        for mesh in (
+            merge([]),
+            self.triangle([(0, 0, 0)] * 3),
+            self.triangle([(0, 0, 0), (0.5, 0, 0), (1, 0, 0)]),
+        ):
+            self.assertIsNone(surface_contact(self.plane, mesh))
+            self.assertIsNone(surface_contact(mesh, self.plane))
+
+    def test_check_bounds_before_entering_native_code(self):
+        a, b = self.plane.vertices, self.plane.faces
+        for mesh in (
+            Mesh(a, np.array([[0, -1, 1]])),
+            Mesh(a, np.array([[0, 1, 2**32 + 2]])),
+            Mesh(a, b.astype(float)),
+            Mesh(a, b[:, 0]),
+            Mesh(a[:, :2], b),
+            Mesh(a[:, 0], b),
+            Mesh(a + nan, b),
+            Mesh(a + inf, b),
+        ):
+            with self.assertRaises(ValueError):
+                surface_contact(self.plane, mesh)

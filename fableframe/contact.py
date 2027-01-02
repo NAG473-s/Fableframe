@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Plant a point on a mesh and keep it there through skinning or a change of pose."""
+"""Find shared surfaces and attach points to moving triangles."""
 
 from dataclasses import dataclass
 from math import hypot, inf
@@ -61,3 +61,46 @@ class SurfacePin:
     def point(self, mesh: Mesh):
         """Follow the original triangle on any deformation with the same vertex order."""
         return self.weights @ mesh.vertices[list(self.triangle), :3]
+
+
+def _packed(mesh):
+    vertices, faces = mesh.vertices, mesh.faces
+    if (
+        vertices.ndim != 2
+        or vertices.shape[1] < 3
+        or vertices.dtype.kind not in "fiu"
+        or faces.ndim != 2
+        or faces.shape[1] != 3
+        or faces.dtype.kind not in "iu"
+    ):
+        raise ValueError("Expected 3D vertices and triangular integer indices")
+    if len(faces) > np.iinfo(np.int32).max // 3 or len(vertices) > np.iinfo(np.int32).max:
+        raise ValueError("Mesh exceeds the contact index range")
+    if len(faces) and (faces.min() < 0 or faces.max() >= len(vertices)):
+        raise ValueError("Face index outside mesh")
+    points = np.require(vertices[:, :3], dtype=np.float64, requirements=["C", "A"])
+    if not np.isfinite(points).all():
+        raise ValueError("Contact needs finite vertex positions")
+    return points, np.require(faces, dtype=np.int32, requirements=["C", "A"])
+
+
+def surface_contact(first: Mesh, second: Mesh):
+    """Return one point shared by the two triangle surfaces, or None.
+
+    Both meshes must be in the same coordinate system. Touching edges and
+    coplanar faces count. Degenerate triangles are skipped. A mesh entirely
+    inside another can have no shared surface. This samples one pose only.
+    """
+    from .renderer import _load
+
+    a, fa = _packed(first)
+    b, fb = _packed(second)
+    if not len(fa) or not len(fb):
+        return None
+    hit = np.empty(3, dtype=np.float64)
+    found = _load().surface_contact(
+        a.ctypes.data, fa.ctypes.data, len(fa), b.ctypes.data, fb.ctypes.data, len(fb), hit.ctypes.data
+    )
+    if found < 0:
+        raise RuntimeError("Cannot build contact hierarchy")
+    return hit if found else None

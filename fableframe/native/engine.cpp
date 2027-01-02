@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "contact.hpp"
 #include "optics.hpp"
 #include <cstring>
 #include <exception>
@@ -242,5 +243,18 @@ extern "C" int render_hold(const Settings *settings, const Vertex *vertices, int
         return render_samples(*settings, vertices, nv, indices, nt, rgb, offsets, samples);
     } catch (const std::exception &) {
         return 1;
+    }
+}
+
+extern "C" int surface_contact(const double *a, const int32_t *fa, int na, const double *b,
+                               const int32_t *fb, int nb, double *out) {
+    try {
+        contact::Point hit;
+        if (!contact::intersects({a, fa, na}, {b, fb, nb}, hit))
+            return 0;
+        std::copy(hit.begin(), hit.end(), out);
+        return 1;
+    } catch (const std::exception &) {
+        return -1;
     }
 }
