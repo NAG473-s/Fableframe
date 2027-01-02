@@ -46,9 +46,9 @@ SMILE = CameraTrack(
     (6.25, orbit((0.132, -0.218, 1.41), 1.124, 1, 2, lens=62, fstop=4.5)),
 )
 FAREWELL = CameraTrack(
-    (6.25, orbit((0.107, -0.13, 1.33), 1.60, -8, -3, lens=40, fstop=2.4)),
-    (6.76, orbit((0.054, -0.14, 1.478), 1.708, -3, -7, lens=38, fstop=2.3)),
-    (7.5, orbit((-0.044, -0.067, 1.78), 1.932, 8, -14, lens=38, fstop=2.2)),
+    (6.25, orbit((0.107, -0.13, 1.33), 1.60, -8, 1, lens=40, fstop=2.4)),
+    (6.76, orbit((0.054, -0.14, 1.435), 1.589, -10, 5, lens=42, fstop=2.3)),
+    (7.5, orbit((0.021, -0.08, 1.773), 1.639, -13, 14, lens=48, fstop=2.2)),
 )
 CAMERAS = dict(zip(EDIT.shots, (WIDE, INVITATION, MACRO, SMILE, FAREWELL), strict=True))
 
@@ -63,7 +63,7 @@ def camera_at(t, acting):
     if track is SMILE:
         return pull_focus(camera, acting.bug, acting.eyes, ease(t, 4.76, 5.25))
     if track is FAREWELL:
-        return pull_focus(camera, acting.eyes, acting.bug, ease(t, 6.65, 7.44))
+        return pull_focus(camera, acting.eyes, acting.bug, 0.41 * ease(t, 6.84, 7.46))
     return pull_focus(camera, acting.eyes)
 
 

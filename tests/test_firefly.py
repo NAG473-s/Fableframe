@@ -11,7 +11,8 @@ from examples import firefly as study
 from examples.firefly.costume import boot, hand, palm
 from examples.firefly.firelight import legs, tripod
 from examples.firefly.performance import LANDING, LAUNCH, REST, RIG, WALK, performance
-from fableframe import FrameRange, SurfacePin, project, render
+from examples.firefly.portrait import eye, mouth, shapes
+from fableframe import FrameRange, Material, SurfacePin, project, render
 from fableframe.geometry import transform
 from fableframe.production import Take
 
@@ -58,6 +59,42 @@ class FireflyTests(unittest.TestCase):
                         np.cos(np.deg2rad(1)),
                         (i, side),
                     )
+
+    def test_face_is_closed_at_the_edges_and_both_lids_cover_the_iris(self):
+        for t in (0.0, 1.64, 3.2, 5.3, 5.937, 6.03):
+            actor = performance(t)
+            face = actor.face
+            skin = shapes().deform(smile=max(0, face.smile), open=face.mouth.opening)
+            original = len(skin.faces)
+            parts = [mouth(skin, face)]
+            for side, sign in ((-1, "R"), (1, "L")):
+                blink = face.blink_left if side > 0 else face.blink_right
+                direction = (
+                    actor.pose.matrix("head")[:3, :3].T @ -actor.pose.matrix("eye." + sign)[:3, 1]
+                )
+                lid = eye(skin, side, direction[[0, 2]], blink, face.brows, face.smile)
+                cornea = lid.vertices[:, 11] == Material.EYE
+                self.assertEqual(cornea.any(), t != 5.937)
+                parts.append(lid)
+            self.assertLess(len(skin.faces), original)
+            known = {row.tobytes() for row in skin.vertices[:, :9]}
+            for mesh in parts:
+                self.assertTrue(np.all(np.isfinite(mesh.vertices)))
+                self.assertGreater(np.linalg.norm(mesh.vertices[:, 3:6], axis=1).min(), 0.99)
+                # The outermost ring matches the deformed base skin down
+                # to its positions, normals and pigment at every boundary.
+                self.assertGreater(sum(row.tobytes() in known for row in mesh.vertices[:, :9]), 250)
+        self.assertEqual(len(shapes().deform().faces), original)
+
+    def test_farewell_keeps_the_expression_visible(self):
+        for t in np.linspace(6.25, 7.499, 20):
+            a = performance(t)
+            camera = study.camera_at(t, a)
+            head = a.pose.matrix("head")
+            view = camera.eye - head[:3, 3]
+            self.assertGreater(-head[:3, 1] @ view / np.linalg.norm(view), np.cos(np.deg2rad(31)))
+            palm = project(camera, a.palm, study.SIZE)[:2] / study.SIZE
+            self.assertTrue(((palm > 0.1) & (palm < 0.90)).all())
 
     def test_walking_contact_uses_the_rendered_sole(self):
         contacts = set()

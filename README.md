@@ -60,7 +60,10 @@ shot 4 for the shift in focus from the insect to her eyes.
   into a two-arm reach. The gaze leads the head, slips down to the waiting
   palm and returns to the insect.
 - [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
-  Eyelids, brows, cheeks, lips, jaw and loose hair follow the performance.
+  Curved corneas sit under articulated lids. The outer lid and lip rings
+  share their positions and normals with the moving face. A dental arch,
+  tongue and recessed mouth become visible as the jaw opens. The last
+  camera rises with the firefly to keep Mira's expression in view.
   [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
   shoulder girdle and hips. Individual finger cues ripple through the hand
   as the beetle settles.
@@ -329,7 +332,7 @@ speech = VisemeTrack((0, "rest"), (0.12, "MBP"), (0.20, "EE"), (0.36, "rest"))
 
 
 def act(pose, t, target):
-    lids = blink(t, 0.42, 2.71)
+    lids = blink(t, 0.42, 2.71, duration=0.19, closing=0.36, hold=0.025)
     face = Expression(smile=0.5, brows=0.3, blink_left=lids,
                       blink_right=lids, mouth=speech.at(t))
     return face.apply(pose, target)
@@ -337,7 +340,11 @@ def act(pose, t, target):
 
 [Expression](fableframe/acting.py) turns each eye toward a world-space
 target within a limited range. It also controls lids, brows, cheeks, jaw,
-tongue and lip joints. Set the head pose first. Each cue supplies the time
+tongue and lip joints. Set the head pose first. The blink times mark the
+first full closure. `hold` is part of `duration` in seconds. `closing` is
+the fraction of the remaining time used for the downstroke.
+
+Each speech cue supplies the time
 of a mouth shape, in seconds. Use a named shape from `VISEMES` or a custom
 `Mouth`. Speech timing is supplied by the animator.
 

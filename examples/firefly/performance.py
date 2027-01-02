@@ -184,7 +184,8 @@ def performance(t):
             (5.24, (0.163, -0.373, 1.267)),
             (5.83, (0.176, -0.36, 1.241)),
             (6.28, (0.232, -0.37, 1.39)),
-            (7.5, (0.315, -0.325, 1.257)),
+            (7.04, (0.275, -0.316, 1.286)),
+            (7.5, (0.236, -0.253, 1.184)),
         )
         goal = np.add(goal, (0.006 * sin(4 * t), REST - distance, 0.006 * breathe))
         pose.reach(
@@ -224,7 +225,7 @@ def performance(t):
             (6.28, (0.118, -0.09, 0.17)),
             (6.65, (-0.067, -0.17, 0.423)),
             (7.02, (-0.32, -0.17, 0.566)),
-            (7.5, (-0.52, 0.04, 0.96)),
+            (7.5, (-0.441, -0.032, 1.033)),
         )
         bug = palm + escape + np.multiply(flight, bob)
     smile = curve(
@@ -258,8 +259,8 @@ def performance(t):
         smile,
         brows,
         0.26 * cos(2 * t - 0.265),
-        blink(t, *closures, duration=0.185),
-        blink(t - 0.012, *closures, duration=0.19),
+        blink(t, *closures, duration=0.189, closing=0.364, hold=0.026),
+        blink(t - 0.009, *closures, duration=0.196, closing=0.372, hold=0.023),
         BREATH.at(t),
     )
     # Eyes acquire the new target first. Break the pursuit briefly to

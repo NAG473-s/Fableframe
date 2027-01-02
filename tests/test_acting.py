@@ -8,10 +8,39 @@ import numpy as np
 
 from fableframe import BlendShapes, Expression, Mouth, VisemeTrack, human_skeleton
 from fableframe.acting import VISEMES
+from fableframe.animation import blink
 from fableframe.geometry import ball, surface
 
 
 class Acting(unittest.TestCase):
+    def test_quick_closure_and_slow_reopening(self):
+        def lid(t):
+            return blink(t, 1.0, duration=0.24, closing=0.30, hold=0.04)
+
+        self.assertAlmostEqual(lid(0.94), 0)
+        self.assertAlmostEqual(lid(0.97), 0.5)
+        self.assertEqual(lid(1.0), 1)
+        self.assertEqual(lid(1.04), 1)
+        self.assertAlmostEqual(lid(1.11), 0.5)
+        self.assertAlmostEqual(lid(1.18), 0)
+        self.assertEqual(blink(1, closing=0.3), 0)
+        self.assertEqual(blink(1.024, 1.0, 1.052, hold=0.032), 1.0)
+        for t in np.linspace(0.8, 1.2, 71):
+            expected = 0.5 + 0.5 * np.cos((t - 1) * np.pi / 0.1) if abs(t - 1) < 0.1 else 0
+            self.assertAlmostEqual(blink(t, 1, duration=0.2), expected)
+
+    def test_blink_timing_validation(self):
+        for args in (
+            {"duration": 0},
+            {"closing": 0},
+            {"hold": -1},
+            {"hold": 0.2},
+            {"closing": 1},
+            {"hold": np.nan},
+        ):
+            with self.assertRaises(ValueError):
+                blink(1, 1, **args)
+
     def setUp(self):
         self.body = human_skeleton()
 

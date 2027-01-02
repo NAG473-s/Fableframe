@@ -397,6 +397,55 @@ def foliage(rng):
     return merge(parts)
 
 
+def hillside():
+    """Continue the path to the left and frame the last view between two hedges."""
+    rng = np.random.default_rng(864)
+    u = np.linspace(0, 1, 23)
+    center = xyz(-1.83 * u**2, 7.08 + 2.26 * np.sin(u * 1.37), -0.035 - 0.029 * u)
+    turn = np.arctan2(-np.gradient(center[:, 0]), np.gradient(center[:, 1]))
+    normal = xyz(np.cos(turn), np.sin(turn), 0)
+    strip = np.linspace(-0.74, 0.74, 6)[None, :, None]
+    road = center[:, None, :] + normal[:, None, :] * strip
+    parts = [surface(road, "66505a", M.STONE)]
+    steps = center[1::2]
+    off = normal[1::2]
+    pavers = steps[:, None, :] + off[:, None, :] * np.linspace(-0.501, 0.501, 4)[None, :, None]
+    positions = pavers.reshape(-1, 3)
+    parts.append(
+        cube("eeeeee", M.STONE).instances(
+            positions,
+            xyz(0, 0, np.rad2deg(turn[1::2]).repeat(4)),
+            (0.328, 0.297, 0.054),
+            colors=palette(rng, len(positions), "635863", "6f5c5b", "855f61", "796261"),
+        )
+    )
+    n = 218
+    p = xyz(rng.uniform(-1.9, 6.1, n), rng.uniform(8.81, 14, n), rng.uniform(0.047, 0.666, n))
+    p[:, 2] += 0.221 * (p[:, 1] - 9)
+    p = p[(p[:, 0] > 0.081) | (p[:, 1] > 11.5)]
+    # Clustered evergreen silhouettes against the cool sky.
+    parts.append(
+        bough(9).instances(
+            p,
+            rng.uniform(-17, 17, p.shape),
+            rng.uniform((0.349, 0.371, 0.58), (1.389, 1.187, 1.816), p.shape),
+            colors=palette(rng, len(p), "103545", "124042", "163748", "254a4c", "223b57"),
+        )
+    )
+    fringe = np.repeat(p, 3, axis=0) + rng.uniform(
+        (-0.613, -1.099, -0.278), (0.68, 0.021, 0.633), (3 * len(p), 3)
+    )
+    parts.append(
+        bough(7).instances(
+            fringe,
+            rng.uniform(-47, 47, fringe.shape),
+            rng.uniform(0.147, 0.683, (len(fringe), 1)),
+            colors=palette(rng, len(fringe), "154942", "235640", "295345", "214955", "33493b"),
+        )
+    )
+    return merge(parts)
+
+
 @lru_cache(maxsize=1)
 def orchard():
     rng = np.random.default_rng(312)
@@ -404,6 +453,7 @@ def orchard():
     house = cottage()
     parts = [
         path(rng),
+        hillside(),
         fences(),
         fixtures,
         house.place((-2.01, 9.79, 0), (0, 0, 21), 1.174),

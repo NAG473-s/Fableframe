@@ -7,7 +7,7 @@ import numpy as np
 
 from fableframe import BlendShapes, Mesh, merge
 from fableframe.geometry import Material as M
-from fableframe.geometry import ball, gem, hoop, rgb, surface, tube, xyz
+from fableframe.geometry import ball, gem, hoop, normalize, rgb, surface, tube, xyz
 from fableframe.groom import fibers, lock
 
 SKIN = "ca7953"
@@ -105,72 +105,114 @@ def shapes():
     return BlendShapes(sculpt(), smile=sculpt(1), open=sculpt(drop=1))
 
 
-def eye(side, gaze, blink, raised, smile):
-    """Lay the lid margins on a curved patch. Both rims meet during a blink."""
-    u = np.sin(np.linspace(-np.pi / 2, np.pi / 2, 65))[None]
-    v = np.linspace(0, 1, 25)[:, None]
-    arc = np.sqrt(np.maximum(0, 1 - u**2))
-    x = side * (EYES + 0.181 * u)
-    line = -0.049 + 0.013 * u + gaze[1] * 0.047
-    middle = line - 0.027 * arc
-    height = 0.094 - 0.011 * smile + 0.024 * raised + 0.02 * gaze[1]
-    top = middle + (1 - blink) * (line + height * arc * (1 - 0.052 * u) - middle)
-    bottom = middle + (1 - blink) * (line - (0.064 - 0.017 * smile) * arc - middle)
-    z = bottom + v * (top - bottom)
+def eye(skin, side, gaze, blink, raised, smile):
+    """Wrap the two lid rolls around a convex cornea. Meet at the same margin."""
+    x0, x1 = (176, 258) if side > 0 else (62, 144)
+    rim, u, v = open_rim(skin, x0, x1, 76, 130, 103)
+    u *= side
+    z0 = -0.042
+    height = 0.094 - 0.016 * smile + 0.018 * raised + 0.029 * gaze[1]
+    opening = 1 - blink
+    arc = np.abs(v) ** 1.3
+    tilt = 0.012 * u
+    line = z0 + tilt + 0.061 * gaze[1]
+    middle = line - 0.028 * arc
+    top = line + height * arc * (1 - 0.109 * u)
+    bottom = line - (0.068 - 0.023 * smile) * arc * (1 + 0.14 * u)
+    upper = v >= 0
+    edge = middle + opening * (np.where(upper, top, bottom) - middle)
+    x = side * (EYES + 0.171 * u)
+    # A steeper curve on the temporal side recesses the outer canthus.
+    pivot = np.array([side * 0.245, -0.576, z0])
+    offset = np.clip(gaze, -1, 1) * (0.145, 0.123)
+    center = np.array([side * EYES, z0]) + offset
 
-    # The visible cornea stays put under the moving lids.
-    def lens(z):
-        d = np.clip((z + 0.034) / 0.205, -1, 1)
-        return front(x, z, smile) - 0.005 - (0.103 - 0.086 * d**2) * arc**1.57
+    def cornea(xx, zz):
+        radius2 = (xx - pivot[0]) ** 2 + (zz - pivot[2]) ** 2
+        y = pivot[1] - np.sqrt(np.maximum(0.0001, 0.279**2 - radius2))
+        # Compress the iris in the direction of rotation as she looks away.
+        d = np.stack(np.broadcast_arrays(xx - center[0], zz - center[1]), axis=-1)
+        uv = d + 0.56 * gaze * (d @ gaze)[..., None]
+        uv /= (0.090, 0.094)
+        bulge = 0.009 * np.exp(-0.88 * (uv**2).sum(axis=-1))
+        return y - bulge, uv
 
-    y = lens(z)
-    offset = np.clip(gaze, -1, 1) * (0.123, 0.105)
-    uv = np.stack(
-        np.broadcast_arrays((x - side * EYES - offset[0]) / 0.098, (z + 0.036 - offset[1]) / 0.103),
-        axis=-1,
-    )
     result = []
-    if blink < 0.998:
-        result.append(surface(xyz(x, y, z), "338978", M.EYE, uv=uv))
-    for sign, edge in [(-1, bottom), (1, top)]:
-        f = np.linspace(0, 1, 23)[:, None]
-        dist = 0.104 if sign == 1 else 0.083
-        rim_z = edge + sign * (0.027 + dist * arc) * f
-        rim_y = front(x, rim_z, smile) + (0.008 if sign > 0 else 0.002) * f
-        depth = front(x, edge, smile) - lens(edge)
-        rim_y -= (depth + 0.004) * (1 - smooth(f))
-        rim_y -= np.sin(f * np.pi) * (0.016 if sign == 1 else 0.007) * arc
-        shadow = rgb("883d39" if sign == 1 else "e99676")
-        pigment = mix(shadow, tint(x, rim_z), smooth(f / 0.81))
-        if sign == 1:
-            fold = np.exp(-(((f - 0.414 - 0.062 * u) / 0.067) ** 2)) * arc
-            rim_y += 0.007 * fold
-            pigment *= 1 - 0.253 * fold[..., None]
-        else:
-            tear = np.exp(-(((f - 0.133) / 0.096) ** 2)) * arc
-            pigment += np.array([0.093, 0.049, 0.034]) * tear[..., None]
-        result.append(surface(xyz(x, rim_y, rim_z), pigment, M.SKIN))
-        weights = 0.002 + arc * ((0.009 + 0.003 * u) if sign == 1 else 0.002)
+    center_z = z0 + 0.061 * gaze[1] - 0.028 * blink
+    t = np.linspace(0, 1, 25)[:, None]
+    xx = side * EYES + t * (x - side * EYES)
+    zz = center_z + t * (edge - center_z)
+    yy, uv = cornea(xx, zz)
+    if blink < 0.99999:
+        corneal_cap = surface(xyz(xx, yy, zz), "388a7b", M.EYE, uv=uv, closed=True)
+        fill_pole(corneal_cap, len(x))
+        result.append(corneal_cap)
+
+    sy = np.sign(v)
+    # The tear duct is inset and warm. Bring a small bead of moisture
+    # along the lower lid. A crease sinks above the upper tarsal plate.
+    outer_z = edge + sy * np.where(upper, 0.079 + 0.048 * blink, 0.065) * np.abs(v)
+    outer_x = x + side * u**3 * np.where(u > 0, 0.041, 0.023)
+    outer_y = front(outer_x, outer_z, smile) - 0.004
+    inner_y = yy[-1] - 0.004
+    t = np.linspace(0, 1, 22)[:, None]
+    ridge = 1 - u**4
+    rx = x + t * (outer_x - x)
+    rz = edge + t * (outer_z - edge)
+    ry = inner_y + smooth(t) * (outer_y - inner_y)
+    ry -= (np.sin(np.pi * t) * np.where(upper, 0.023, 0.014)) * ridge
+    depth = np.exp(-(((t - 0.654 - 0.06 * u) / 0.099) ** 2)) * upper * ridge
+    ry += 0.009 * depth
+    border = tint(outer_x, outer_z)
+    dye = np.where(upper[:, None], rgb("8c4537"), rgb("ce7860"))
+    pigment = mix(dye, border, smooth(t / 0.79))
+    pigment *= 1 - 0.279 * depth[..., None]
+    wet = np.exp(-(((t - 0.14) / 0.071) ** 2)) * ~upper * ridge
+    pigment += np.array([0.153, 0.075, 0.062]) * wet[..., None]
+    lids = surface(xyz(rx, ry, rz), pigment, M.SKIN, closed=True)
+    # When fully closed the upper and lower margins share a tangent at
+    # either corner. Use the adjacent row there to retain a valid normal.
+    corners = np.array([0, (len(u) - 1) // 2, len(u) - 1])
+    lids.vertices[corners, 3:6] = lids.vertices[corners + len(u), 3:6]
+    result.extend([lids, seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, 0)])
+
+    # Lash roots follow the exact lid edge. The fan swings down with
+    # the closing lid. A fine brown margin continues around the corners.
+    weight = 0.002 + arc * np.where(upper, 0.008 + 0.003 * u, 0.0009)
+    points = xyz(x, inner_y - 0.002, edge)
+    # Sweep each half independently. A closed eyelid doubles back on
+    # itself and would otherwise give the lash line a zero tangent.
+    mid = (len(u) - 1) // 2
+    result.append(tube(points[: mid + 1], weight[: mid + 1], "401d23", n=8))
+    result.append(tube(points[mid:], weight[mid:], "8e4737", n=7))
+    indices = np.flatnonzero(upper & (u > 0.22) & (u < 0.983))[::3]
+    for j in indices:
+        p = points[j]
+        curl = 0.008 + 0.022 * u[j] - 0.037 * blink
+        length = 0.037 + 0.01 * np.cos(3.76 * j)
         result.append(
             tube(
-                xyz(x, lens(edge) - 0.006, edge)[0],
-                weights[0],
-                "2e1820" if sign == 1 else "854334",
-                n=8,
-            )
-        )
-    # Eyelash fans join the upper margin and taper away from the face.
-    for j in (44, 47, 50, 53, 56, 59, 61):
-        p = np.array([x[0, j], lens(top)[0, j] - 0.009, top[0, j]])
-        result.append(
-            tube(
-                [p, np.add(p, (side * 0.014, -0.032, 0.008)), np.add(p, (side * 0.049, -0.055, 0.037))],
-                [0.008, 0.0048, 0.0004],
+                [
+                    p,
+                    np.add(p, (side * 0.012, -length * 0.54, curl * 0.13)),
+                    np.add(p, (side * (0.019 + 0.022 * u[j]), -length, curl)),
+                ],
+                [0.006, 0.0038, 0.0003],
                 "321c23",
                 n=5,
                 steps=6,
             )
         )
+    result.append(
+        ball(
+            (side * (EYES - 0.16), inner_y[np.argmin(u)] - 0.004, line[np.argmin(u)]),
+            (0.016, 0.006, 0.008),
+            "cd6e57",
+            M.SKIN,
+            n=13,
+        )
+    )
+
     b = np.linspace(-1, 1, 42)
     bx = side * (0.337 + 0.23 * b)
     bz = 0.149 + 0.062 * (1 - (b - 0.19) ** 2) - 0.023 * b + raised * (0.07 - 0.038 * b)
@@ -195,44 +237,140 @@ def eye(side, gaze, blink, raised, smile):
     return merge(result)
 
 
-def mouth(expression):
+def open_rim(skin, x0, x1, z0, z1, middle):
+    """Cut along grid edges. Walk the perimeter from the right corner."""
+    grid = skin.vertices.reshape(193, 321, 12)
+    indices = np.arange(len(skin.vertices)).reshape(grid.shape[:2])
+    boundary = np.concatenate(
+        (
+            indices[middle:z1, x1],
+            indices[z1, x1:x0:-1],
+            indices[z1:z0:-1, x0],
+            indices[z0, x0:x1],
+            indices[z0 : middle + 1, x1],
+        )
+    )
+    # Remove a quad by its upper left grid vertex. This also works when an
+    # earlier feature has already been cut in a different part of the face.
+    quad = skin.faces[::2, 0]
+    row, col = np.divmod(quad, grid.shape[1])
+    inside = (x0 <= col) & (col < x1) & (z0 <= row) & (row < z1)
+    skin.faces = skin.faces[np.repeat(~inside, 2)]
+    # At the two corners the margins meet. The top and bottom ranges
+    # can have different numbers of rows.
+    x = (boundary % grid.shape[1] - (x0 + x1) / 2) * (2 / (x1 - x0))
+    z = boundary // grid.shape[1] - middle
+    v = z / np.where(z >= 0, z1 - middle, middle - z0)
+    angle = np.arctan2(v, x)
+    return skin.vertices[boundary], np.cos(angle), np.sin(angle)
+
+
+def fill_pole(mesh, count):
+    """Use one smooth normal where the radial grid collapses to a point."""
+    around = mesh.vertices[count : 2 * count - 1, 3:6]
+    mesh.vertices[:count, 3:6] = normalize(np.mean(around, axis=0))
+
+
+def seam(rim, inner, dye, smile, opening):
+    """Fit the last ring of the patch to the moving face, including normals."""
+    s = np.linspace(0, 1, 21)[:, None]
+    x, y, z = (inner + (rim[:, :3] - inner) * s[..., None]).transpose(2, 0, 1)
+    depth = front(x, z, smile, opening)
+    w = smooth(s)
+    y = depth + (y[0] - depth[0]) * (1 - w) + (y[-1] - depth[-1]) * w
+    color = mix(dye, tint(x, z), smooth(s / 0.57))
+    color = mix(color, rim[:, 6:9], smooth((s - 0.57) / 0.43))
+    patch = surface(xyz(x, y, z), color, M.SKIN, closed=True)
+    end = patch.vertices[-len(rim) :]
+    if np.sum(end[:, 3:6] * rim[:, 3:6]) < 0:
+        patch.vertices[:, 3:6] *= -1
+    end[:, :9] = rim[:, :9]
+    return patch
+
+
+def mouth(skin, expression):
+    """Animate lip rolls over a recessed oral cavity and a curved dental arch."""
     shape = expression.mouth
     smile = expression.smile
     opening = shape.opening * (1 - shape.seal)
-    width = 0.241 + 0.071 * smile + 0.039 * shape.spread - 0.09 * shape.roundness
-    u = np.linspace(-1, 1, 67)[None]
-    v = np.linspace(0, 1, 13)[:, None]
+    width = 0.233 + 0.066 * smile + 0.028 * shape.spread - 0.079 * shape.roundness
+    rim, u, v = open_rim(skin, 69, 251, 28, 54, 39)
+    gap = (0.004 + 0.19 * opening + 0.013 * max(0, smile)) * (1 - shape.seal)
+    roundness = shape.roundness
+    side = expression.asymmetry
+
+    def margins(q, bow):
+        # The corners rise at different speeds, with a shallower groove
+        # along the lower lip and two peaks at the centre of the upper lip.
+        line = -0.544 + 0.083 * smile * q * q + side * 0.048 * q + 0.013 * smile
+        line -= 0.0052 * np.exp(-((q / 0.183) ** 2))
+        return line + 0.22 * gap * bow, line - 0.78 * gap * bow
+
+    def lips(q):
+        bow = np.maximum(0, 1 - q * q) ** 0.688
+        return (*margins(q, bow), bow)
+
+    top, bottom, _ = lips(u)
+    upper = v >= 0
+    direction = np.where(upper, 1.0, -1.0)
     x = u * width
-    bow = (1 - u**2) ** 0.72
-    z = -0.538 + 0.086 * smile * u**2 + expression.asymmetry * 0.038 * u
-    top = z + (0.007 + 0.044 * opening) * bow - 0.008 * np.exp(-((u / 0.25) ** 2))
-    bottom = z - (0.008 + 0.139 * opening) * bow
-    result = []
-    mid = bottom + v * (top - bottom)
-    cavity = front(x, mid, smile, opening) - 0.025
-    incisors = np.exp(-(((np.sin(x * 31.4)) / 0.16) ** 2))
-    enamel = (
-        smooth((opening - 0.055) / 0.158)
-        * smooth((v - 0.513 - 0.062 * incisors - 0.136 * u * u) * 22)
-        * smooth((0.89 - np.abs(u)) * 5)
-    )
-    enamel *= 1 - 0.15 * incisors - 0.24 * u * u
-    color = mix(rgb("3d1725"), rgb("ffefd9"), enamel)
-    color = mix(color, rgb("bf4750"), 0.73 * smooth((0.27 - v) * 10) * bow)
-    result.append(surface(xyz(x, cavity, mid), color, M.MATTE))
-    for edge, sign in ((bottom, -1), (top, 1)):
-        accent = 0.021 * np.exp(-(((np.abs(u) - 0.28) / 0.2) ** 2))
-        lift = 0.039 + accent if sign > 0 else 0.058
-        lip = edge + sign * lift * bow * v
-        y = front(x, lip, smile, opening) - (0.037 + 0.028 * shape.roundness) * (1 - v)
-        y -= bow * np.sin(np.pi * v) * 0.026
-        colors = mix(rgb("a94239" if sign > 0 else "dd6b5b"), tint(x, lip), v**1.6)
-        colors *= (1 - 0.264 * np.abs(u) ** 5)[..., None]
-        if sign < 0:
-            sheen = np.exp(-(((v - 0.48) / 0.091) ** 2) - ((u + 0.08) / 0.4) ** 2)
-            colors += np.array([0.074, 0.039, 0.037]) * sheen[..., None]
-        result.append(surface(xyz(x, y, lip), colors, M.SKIN))
-    return merge(result)
+    z = np.where(upper, top, bottom)
+    strength = 1 - u**4
+    protrude = 0.004 + (0.031 + 0.032 * roundness) * strength
+    y = front(x, z, smile, opening) - protrude
+    accent = 0.016 * np.exp(-(((np.abs(u) - 0.287) / 0.175) ** 2))
+    thickness = np.where(upper, 0.039 + accent, 0.054 + 0.004 * opening)
+    outer_z = z + direction * thickness * np.abs(v) ** 1.39
+    outer_x = x + 0.035 * u**3
+    outer_y = front(outer_x, outer_z, smile, opening) - 0.004
+    t = np.linspace(0, 1, 18)[:, None]
+    xx = x + t * (outer_x - x)
+    zz = z + t * (outer_z - z)
+    yy = y + t * (outer_y - y)
+    yy -= np.sin(np.pi * t**0.72) * (0.009 + 0.018 * strength) * np.where(upper, 0.92, 1.08)
+    border = tint(outer_x, outer_z)
+    vermilion = np.where(upper[:, None], rgb("ae4940"), rgb("e57464"))
+    pigment = mix(rgb("662136"), vermilion, smooth(t / 0.287))
+    pigment = mix(pigment, border, smooth((t - 0.568) / 0.432))
+    shine = np.exp(-(((t - 0.42) / 0.15) ** 2 + ((u + 0.073) / 0.35) ** 2)) * (v < 0)
+    pigment += np.array([0.081, 0.043, 0.033]) * shine[..., None]
+    parts = [
+        surface(xyz(xx, yy, zz), pigment, M.SKIN, closed=True),
+        seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening),
+    ]
+
+    # Retreat from the lip margin into a dark bowl. The teeth hide behind
+    # the upper lip when she closes her mouth.
+    center = -0.544 + 0.013 * smile - 0.28 * gap
+    radius = np.sqrt(np.maximum(0, 1 - t * t))
+    bowl = xyz(x * t, -0.765 + (y + 0.765) * t**3 + 0.064 * radius, center + (z - center) * t)
+    parts.append(surface(bowl, mix(rgb("250f1d"), rgb("622532"), t**5), M.MATTE, closed=True))
+    fill_pole(parts[-1], len(x))
+
+    q = np.linspace(-0.965, 0.965, 161)[None]
+    h = np.linspace(0, 1, 12)[:, None]
+    hi, _, lift = lips(q)
+    # Give every incisor a rolled edge. Moderate colour variation keeps
+    # individual teeth visible as one continuous, warm band in a wide shot.
+    groove = np.exp(-((np.sin(q * np.pi * 3.45) / 0.146) ** 2))
+    teeth = smooth((opening + 0.25 * max(0, smile) - 0.098) / 0.245)
+    edge = hi - (0.021 + 0.033 * max(0, smile) + 0.016 * opening) * lift * teeth
+    edge += 0.0026 * groove + 0.012 * (1 - teeth) + 0.012 * q**6
+    tx = width * q
+    ty = front(tx, hi, smile, opening) - (0.004 + (0.031 + 0.032 * roundness) * (1 - q**4))
+    z = edge + (0.039 + hi - edge) * h
+    y = ty + 0.029 + 0.007 * (2 * h - 1) ** 4 + 0.0031 * groove + 0.108 * h**2
+    tooth_color = mix(rgb("995751"), rgb("fff6df"), (1 - 0.114 * groove) * smooth((0.957 - h) / 0.48))
+    tooth_color *= (1 - 0.26 * q**4)[..., None]
+    parts.append(surface(xyz(tx, y, z), tooth_color, M.MATTE))
+    # The tongue lifts separately for consonants and retreats on closure.
+    tx = 0.76 * width * q
+    _, lo, _ = lips(tx / width)
+    tz = lo - 0.059 + h * (0.059 + (0.063 * shape.tongue + 0.039 * opening) * lift)
+    tz -= 0.004 * np.exp(-((q / 0.11) ** 2))
+    ty = front(tx, lo, smile, opening) + 0.029 + 0.053 * q * q + 0.044 * (1 - h) ** 2
+    parts.append(surface(xyz(tx, ty, tz), mix(rgb("75243b"), rgb("e76e73"), h), M.SKIN))
+    return merge(parts)
 
 
 @lru_cache(maxsize=1)
@@ -405,18 +543,19 @@ def sway(t):
 
 def portrait(pose, expression, t):
     head = pose.matrix("head")
+    skin = shapes().deform(
+        smile=max(0, expression.smile), open=expression.mouth.opening * (1 - expression.mouth.seal)
+    )
     parts = [
-        shapes().deform(
-            smile=max(0, expression.smile), open=expression.mouth.opening * (1 - expression.mouth.seal)
-        ),
+        skin,
         details(),
-        mouth(expression),
+        mouth(skin, expression),
         sway(t),
     ]
     for side, sign in ((-1, "R"), (1, "L")):
         direction = head[:3, :3].T @ -pose.matrix("eye." + sign)[:3, 1]
         blink = expression.blink_left if side == 1 else expression.blink_right
         raised = expression.brows + side * expression.asymmetry * 0.5
-        parts.append(eye(side, direction[[0, 2]], blink, raised, expression.smile))
+        parts.append(eye(skin, side, direction[[0, 2]], blink, raised, expression.smile))
     head[:3, :3] *= RADIUS
     return merge(parts).moved(head)

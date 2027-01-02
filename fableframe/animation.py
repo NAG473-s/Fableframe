@@ -3,7 +3,7 @@
 
 import itertools
 from bisect import bisect_right
-from math import cos, pi
+from math import cos, isfinite, pi
 
 import numpy as np
 
@@ -30,7 +30,29 @@ def track(t, *keys, linear=False):
     return tuple(left * (1 - u) + right * u for left, right in zip(x, y, strict=True))
 
 
-def blink(t, *centers, duration=0.17):
+def blink(t, *centers, duration=0.17, closing=0.5, hold=0):
+    """Eyelid closure in [0, 1], timed around each first full closure.
+
+    The default cosine is symmetric. Set closing below 0.5 for a quicker
+    downstroke and a slower recovery. A hold in seconds is included in the
+    total duration. Overlapping blinks take the larger closure.
+    """
+    if not (isfinite(duration) and 0 <= hold < duration and 0 < closing < 1):
+        raise ValueError(
+            "Use a positive blink duration, a shorter hold and a closing fraction in (0, 1)"
+        )
+    if closing != 0.5 or hold:
+        down = (duration - hold) * closing
+        up = (duration - hold) * (1 - closing)
+
+        def at(c):
+            if t < c:
+                return ease(t, c - down, c)
+            if t <= c + hold:
+                return 1.0
+            return 1 - ease(t, c + hold, c + hold + up)
+
+        return max((at(c) for c in centers), default=0.0)
     return max(
         (
             0.5 + 0.5 * cos(2 * pi * (t - c) / duration) if abs(t - c) < duration * 0.5 else 0
