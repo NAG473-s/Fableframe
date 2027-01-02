@@ -290,6 +290,32 @@ The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend i
 - `mesh.deformed(mapping, mask=selection)` applies a smooth 3D deformation to a copy and carries each normal through the local inverse transpose. Supply a function that maps N × 3 coordinates to coordinates of the same shape. An optional boolean mask selects individual vertices. Choose a central difference `step` in mesh units smaller than the features being shaped. The default is 0.00001. Use nonsingular maps and cache static results. Mira's hair uses this to fit the curls under her headband.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
 
+### Transfer a performance to another build
+
+Create a skeleton with the new measurements. Fit each piece of clothing
+once. Transfer the pose on every frame, then solve foot and hand contacts
+at their world targets. For example, a longer arm should still grasp the
+same hilt.
+
+```python
+from fableframe import Anatomy
+
+tall = Anatomy(hip=0.98, knee=0.51, shoulder=1.54, neck=1.62, head=1.75).skeleton()
+coat = original_coat.refit(tall)
+pose = original_pose.retarget(tall)
+pose.reach("shoulder.R", "elbow.R", "wrist.R", grip, elbow_guide)
+frame = coat.deform(pose)
+```
+
+`Pose.retarget` matches names and preserves world rotations through different
+parent chains. The root name must match. Added joints keep their local rest
+orientation. The optional `travel` factor scales the root displacement from
+its bind position. `Skin.refit` requires every skin anchor on the target rig.
+Its optional `scale` multiplies each vertex's offset from its anchors, useful
+for refitting hair to a smaller head. Both rigs must use Fableframe's model
+axes. Inspect folds and volume after major changes in proportions. Refit
+keeps the original shading normals.
+
 ### Fitted sleeves and joint folds
 
 Use `fableframe.geometry.bend(points, direction, span=0.018, clearance=0.006)`

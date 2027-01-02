@@ -7,6 +7,7 @@ bone lengths and source geometry intact. The optional root motion is in world
 space. Solvers accept world-space goals.
 """
 
+from copy import copy
 from dataclasses import dataclass
 from math import atan2, cos, degrees, isfinite, radians, sin, sqrt
 
@@ -140,6 +141,37 @@ class Pose:
         if offset is not None:
             return m[:3, 3] + m[:3, :3] @ offset
         return m[:3, 3].copy()
+
+    def retarget(self, skeleton, *, travel=1.0):
+        """Transfer this performance to another bind pose by joint name.
+
+        Shared joints inherit world rotations, even across a different
+        number of spine segments. New joints keep their local rest frame.
+        Scale the root's displacement from rest separately from the bones.
+        Solve contacts on the new pose after the transfer.
+        """
+        if not isinstance(skeleton, Skeleton):
+            raise TypeError("Expected a target skeleton")
+        if not (np.isscalar(travel) and isfinite(travel) and travel >= 0):
+            raise ValueError("Root travel must be a finite nonnegative scale")
+        source = self.skeleton
+        if skeleton.joints[0].name != source.joints[0].name:
+            raise ValueError("The rigs must share a root name")
+        result = skeleton.pose()
+        result.local[0, :3, 3] += (self.world[0, :3, 3] - source.bind[0]) * travel
+        for i, joint in enumerate(skeleton.joints):
+            j = source.index.get(joint.name)
+            p = skeleton.parents[i]
+            if j is not None:
+                # A matching parent allows the local channel to pass through
+                # exactly, including intentional small eye and finger turns.
+                if joint.parent == source.joints[j].parent:
+                    rotation = self.local[j, :3, :3]
+                else:
+                    rotation = result.world[p, :3, :3].T @ self.world[j, :3, :3]
+                result.local[i, :3, :3] = rotation
+            result.world[i] = result.world[p] @ result.local[i] if p >= 0 else result.local[i]
+        return result
 
     def translate_root(self, delta):
         """Shift the whole pose by a world-space displacement."""
@@ -342,6 +374,39 @@ class Skin:
             raise ValueError("Every vertex needs at least one influence")
         for _, indices, w in self.influences:
             w /= totals[indices, None]
+
+    def refit(self, skeleton, *, scale=1.0):
+        """Fit a skin once to a rig with different joint positions.
+
+        Scale the offset of each rest vertex about each of its anchors
+        and blend their new positions using the original weights. Both
+        rigs use the same model axes. The fit keeps colors, UVs, topology
+        and artist normals and does not model changes in muscle volume.
+        """
+        if not isinstance(skeleton, Skeleton):
+            raise TypeError("Expected a target skeleton")
+        if not (np.isscalar(scale) and isfinite(scale) and scale > 0):
+            raise ValueError("Skin scale must be finite and positive")
+        delta = np.zeros((len(self.mesh.vertices), 3), float)
+        # Reuse the compact spans from the original binding. Expanding
+        # every joint to a full vertex array can dwarf a strand groom.
+        result = copy(self)
+        result.skeleton = skeleton
+        result.influences = []
+        for name, indices, w in self.influences:
+            if name not in skeleton.index:
+                raise ValueError(f"Missing skin joint {name}")
+            old = self.skeleton.bind[self.skeleton.index[name]]
+            new = skeleton.bind[skeleton.index[name]]
+            delta[indices] += w * (new - scale * old)
+            result.influences.append((name, copy(indices), w.copy()))
+        v = self.mesh.vertices.copy()
+        with np.errstate(over="ignore"):
+            v[:, :3] = v[:, :3].astype(float) * scale + delta
+        if not np.isfinite(v[:, :3]).all():
+            raise ValueError("Skin fit exceeds mesh precision")
+        result.mesh = Mesh(v, self.mesh.faces)
+        return result
 
     def deform(self, pose):
         if pose.skeleton is not self.skeleton:
