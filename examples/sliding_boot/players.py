@@ -163,7 +163,13 @@ def likeness(points, second):
     return xyz(x1, y1, z1)
 
 
-def portrait(knight):
+@lru_cache(maxsize=1)
+def ornaments():
+    """The ear and stud only move with Brin's head. Fit them once in bind space."""
+    return face.details().deformed(lambda q: likeness(q, False), chunk_size=16384)
+
+
+def portrait(knight, *, batched=True):
     """Use the same anatomical charts as Mira with a different resting structure."""
     p, e, second = knight.pose, knight.expression, knight.second
     body = knight.actor.body
@@ -174,7 +180,7 @@ def portrait(knight):
     face.throat(skull, p, body.head_radius)
     parts = [skull, face.mouth(skull, e)]
     if not second:
-        parts.append(face.details())
+        parts.append(ornaments() if batched else face.details())
     for side, sign in SIDES:
         eye = p.matrix("head")[:3, :3].T @ -p.matrix("eye." + sign)[:3, 1]
         lid = e.blink_left if side > 0 else e.blink_right
@@ -193,9 +199,17 @@ def portrait(knight):
                 bias=0.63 if second else -0.83,
             )
         )
+    # Preserve vertex order so anchors and shading match a single full pass.
+    skip = 0 if second else sum(len(part.vertices) for part in parts[:2])
     parts = merge(parts)
+    mask = None
+    if not second and batched:
+        mask = np.ones(len(parts.vertices), dtype=bool)
+        mask[skip : skip + len(ornaments().vertices)] = False
     optical = parts.vertices[:, 11] == M.CORNEA
-    shaped = parts.deformed(lambda q: likeness(q, second))
+    shaped = parts.deformed(
+        lambda q: likeness(q, second), mask=mask, chunk_size=16384 if batched else None
+    )
     v = shaped.vertices
     v[optical, 3:6] = parts.vertices[optical, 3:6]
     v[optical, 6:9] = rgb("9d581c" if second else "277883")

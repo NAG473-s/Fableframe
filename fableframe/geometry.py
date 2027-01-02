@@ -74,27 +74,44 @@ class Mesh:
     def place(self, at=(0, 0, 0), rot=(0, 0, 0), scale=1):
         return self.moved(transform(at, rot, scale))
 
-    def deformed(self, mapping, *, step=1e-5, mask=None):
+    def deformed(self, mapping, *, step=1e-5, mask=None, chunk_size=None):
         """Apply a smooth pointwise 3D map and transport the shading normals.
 
         The function receives an N x 3 array and returns an array of the
         same shape. Use a central difference step small compared to the
         details of the deformation, in model units. A boolean vertex mask
-        limits the operation to one part of a larger mesh.
+        limits the operation to one part of a larger mesh. For large
+        pointwise maps, chunk_size bounds the number of selected vertices
+        in each call. By default all selected points are passed together.
         """
         if not (np.isscalar(step) and np.isfinite(step) and step > 0):
             raise ValueError("A positive finite step is required")
-        if mask is None:
-            mask = slice(None)
-        else:
+
+        if chunk_size is not None and (type(chunk_size) is not int or chunk_size < 1):
+            raise ValueError("The chunk size must be a positive integer")
+        if mask is not None:
             mask = np.asarray(mask)
             if mask.shape != (len(self.vertices),) or mask.dtype != np.bool_:
                 raise ValueError("Expected one boolean per vertex")
         v = self.vertices.copy()
-        p = v[mask, :3].astype(float)
-        if not len(p):
-            return Mesh(v, self.faces)
+        size = chunk_size or max(1, len(v))
+        # Work on consecutive ranges. A masked block can be empty, and
+        # only selected rows should be read or sent to the mapping.
+        for start in range(0, len(v), size):
+            block = v[start : start + size]
+            selected = slice(None)
+            if mask is not None:
+                subset = mask[start : start + size]
+                if not subset.any():
+                    continue
+                if not subset.all():
+                    selected = subset
+            p = block[selected, :3].astype(float)
+            self._map_block(block, selected, p, mapping, step)
+        return Mesh(v, self.faces)
 
+    @staticmethod
+    def _map_block(v, mask, p, mapping, step):
         def evaluate(points):
             values = np.asarray(mapping(points), dtype=float)
             if values.shape != p.shape or not np.isfinite(values).all():
@@ -117,7 +134,6 @@ class Mesh:
         normals /= np.where(lengths > 0, lengths, 1)
         v[mask, 3:6] = normals * np.sign(det[:, None])
         v[mask, :3] = evaluate(p)
-        return Mesh(v, self.faces)
 
     def instances(self, at, rot=(0, 0, 0), scale=1, *, colors=None):
         """Expand many placements of a mesh in order, preserving normals and UVs.

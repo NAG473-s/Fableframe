@@ -419,3 +419,30 @@ fastest process trial took 28.459 s. Short title-only work can be slower
 with threads. The shared path also keeps the loaded compositor available if
 the source changes between preparation and export. These are finishing
 times for sampled frames, not estimates of total render time.
+
+### Fitting the moving heads
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 uv run --frozen python -m benchmarks.portrait
+```
+
+The [portrait benchmark](portrait.py) takes twelve poses of Brin from
+Encore and twelve of Tavi from the rehearsal. It alternates the order of
+the two implementations separately for each knight. The baseline deforms
+all vertices together. The second version processes at most 16,384 points
+per call and fits Brin’s rigid ears and studs just once. Both versions
+include the final transformation of the head into the scene.
+
+| Run | Baseline CPU seconds | Batched CPU seconds | Reduction |
+| --- | ---: | ---: | ---: |
+| 1 | 8.788 | 7.340 | 16.48% |
+| 2 | 8.793 | 7.192 | 18.21% |
+| 3 | 8.090 | 6.692 | 17.28% |
+| 4 | 7.941 | 6.656 | 16.18% |
+
+On the Xeon Platinum 8573C, those 96 paired comparisons used 17.1% less
+CPU time in aggregate. The fitted vertices and triangle indices matched
+byte for byte every time. Runs shared the machine with another render.
+These measurements cover building the head mesh only. The skeleton,
+hair groom, clothing, scenery, lighting and movie export are outside
+the timed section.

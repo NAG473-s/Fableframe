@@ -364,6 +364,7 @@ The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend i
 - Let individual fingers lead or follow a gesture. With `fingers(pose, "R", 0.63, curls={"index": 0.0, "thumb": 0.2})`, three fingers close while the index points. Curls range from 0 to 1.
 - Bind vertices to weighted joints with `skeleton.skin(mesh, weights)`, then call `deform(pose)`. Attach rigid equipment to `pose.matrix(joint)`.
 - `mesh.deformed(mapping, mask=selection)` applies a smooth 3D deformation to a copy and carries each normal through the local inverse transpose. Supply a function that maps N × 3 coordinates to coordinates of the same shape. An optional boolean mask selects individual vertices. Choose a central difference `step` in mesh units smaller than the features being shaped. The default is 0.00001. Use nonsingular maps and cache static results. Mira's hair uses this to fit the curls under her headband.
+- Use `mesh.deformed(mapping, chunk_size=16384)` when the mapping of one point is independent of every other point. Each call then sees at most 16,384 vertices. Keep the default for functions that use a global centre, per-vertex indices or precomputed arrays covering the entire selection. The [portrait benchmark](benchmarks/portrait.py) checks the fitted heads byte for byte.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
 
 ### Transfer a performance to another build

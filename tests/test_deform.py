@@ -66,3 +66,44 @@ class DeformationTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.model.deformed(bad)
         np.testing.assert_array_equal(original, self.model.vertices)
+
+    def test_limit_working_set_without_breaking_vertex_order_or_normals(self):
+        points = self.model.vertices
+        baseline = points.copy()
+        batches = []
+
+        def warp(p):
+            batches.append(len(p))
+            x, y, z = p.T
+            p[:, 2] = z + x * x + 0.125 * x * y
+            return p
+
+        mixed = np.ones(len(points), dtype=bool)
+        mixed[5:21] = False
+        mixed[23::3] = False
+        for mask in [None, mixed, ~mixed, np.zeros(len(points), bool)]:
+            expected = self.model.deformed(warp, mask=mask)
+            for size in (1, 7, 32, len(points) + 1):
+                batches.clear()
+                result = self.model.deformed(warp, mask=mask, chunk_size=size)
+                self.assertEqual(result.vertices.tobytes(), expected.vertices.tobytes())
+                self.assertIs(result.faces, self.model.faces)
+                self.assertTrue(all(0 < n <= size for n in batches))
+                expected_count = len(points) if mask is None else mask.sum()
+                self.assertEqual(sum(batches), expected_count * 7)
+                np.testing.assert_array_equal(points, baseline)
+
+    def test_reject_invalid_chunks_and_late_errors_without_mutation(self):
+        for size in (False, 0, -1, True, 3.7, "1"):
+            with self.assertRaises(ValueError):
+                self.model.deformed(lambda p: p, chunk_size=size)
+        original = self.model.vertices.copy()
+
+        def bad(p):
+            if len(p) == 1:
+                return p * [1, 0, 1]
+            return p
+
+        with self.assertRaises(ValueError):
+            self.model.deformed(bad, chunk_size=len(original) - 1)
+        np.testing.assert_array_equal(self.model.vertices, original)
