@@ -514,6 +514,11 @@ positions and normals while keeping the neutral UVs, colours and materials.
 
 ### Following another actor
 
+If an actor already has a keyed expression, call `aim_eyes(pose, target)`
+after the head turn to redirect only the two eyes. This preserves the
+existing eyelid, brow, cheek and dialogue animation. With `None`, the eyes
+look straight ahead relative to the head.
+
 Use `GazeTrack` to choreograph quick changes of attention between moving
 targets. Each cue gives the arrival time and target name. The optional third
 value sets the travel time in seconds. The default is 0.085 seconds. Give

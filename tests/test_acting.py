@@ -6,7 +6,7 @@ from dataclasses import astuple
 
 import numpy as np
 
-from fableframe import BlendShapes, Expression, GazeTrack, Mouth, VisemeTrack, human_skeleton
+from fableframe import BlendShapes, Expression, GazeTrack, Mouth, VisemeTrack, aim_eyes, human_skeleton
 from fableframe.acting import VISEMES
 from fableframe.animation import blink
 from fableframe.geometry import ball, surface
@@ -43,6 +43,24 @@ class Acting(unittest.TestCase):
 
     def setUp(self):
         self.body = human_skeleton()
+
+    def test_redirect_eyes_preserves_keyed_lids_and_speech(self):
+        p = self.body.pose((1, 0, 0.1), (0, 0, 37)).turn("head", (-12, 14, -20))
+        Expression(blink_left=0.87, smile=0.73, mouth=Mouth(0.61, 0.25)).apply(p)
+        before = p.local.copy()
+        eye_ids = [self.body.index[name] for name in ("eye.R", "eye.L")]
+        keep = np.ones(len(before), dtype=bool)
+        keep[eye_ids] = False
+        for target in ((1.2, -1.0, 1.77), (-5, 1, 0), None):
+            self.assertIs(aim_eyes(p, target), p)
+            ref = self.body.pose((1, 0, 0.1), (0, 0, 37)).turn("head", (-12, 14, -20))
+            Expression().apply(ref, target)
+            np.testing.assert_array_equal(p.local[eye_ids], ref.local[eye_ids])
+            np.testing.assert_array_equal(p.local[keep], before[keep])
+        for bad in (p.point("eye.L"), (1, np.inf, 2), (0,)):
+            with self.assertRaises(ValueError):
+                aim_eyes(p, bad)
+            np.testing.assert_array_equal(p.local, before)
 
     def test_binocular_convergence_on_moving_head(self):
         p = self.body.pose((1, 0, 0.1), (0, 0, 37)).turn("head", (-12, 14, -20))

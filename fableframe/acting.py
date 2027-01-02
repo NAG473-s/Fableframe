@@ -77,6 +77,35 @@ class VisemeTrack:
         return Mouth(*(min(1.0, max(0.0, w)) for w in curve(t, *self.keys)))
 
 
+def _eye_turns(pose, target):
+    focus = None if target is None else np.asarray(target, float)
+    if focus is not None and (focus.shape != (3,) or not np.isfinite(focus).all()):
+        raise ValueError("Expected a finite world-space gaze target")
+    skull = pose.matrix("head")[:3, :3]
+    rotations = {}
+    for _, sign in SIDES:
+        eye = "eye." + sign
+        pitch = yaw = 0
+        if focus is not None:
+            x, y, z = skull.T @ (focus - pose.point(eye))
+            if hypot(x, y, z) < 1e-8:
+                raise ValueError("Gaze target coincides with an eye")
+            pitch = min(23, max(-27, -degrees(atan2(z, hypot(x, y)))))
+            if hypot(x, y) > 1e-8:
+                yaw = min(35, max(-35, degrees(atan2(x, -y))))
+        rotations[eye] = (pitch, 0, yaw)
+    return rotations
+
+
+def aim_eyes(pose, target):
+    """Turn only the eyes toward a world point, preserving keyed lids and speech.
+
+    Use this after neck and head turns on a performance with its own face
+    controls. As with Expression.apply, a target of None looks straight ahead.
+    """
+    return pose.turn_many(_eye_turns(pose, target))
+
+
 @dataclass(frozen=True)
 class Expression:
     """A signed smile and brows, independent left and right lid closures."""
@@ -113,10 +142,7 @@ class Expression:
         The lids react to vertical eye movement. Limit each eye independently
         for close subjects and points outside the comfortable gaze range.
         """
-        focus = None if target is None else np.asarray(target, float)
-        if focus is not None and (focus.shape != (3,) or not np.isfinite(focus).all()):
-            raise ValueError("Expected a finite world-space gaze target")
-        skull = pose.matrix("head")[:3, :3]
+        eyes = _eye_turns(pose, target)
         mouth = self.mouth
         opening = mouth.opening * (1 - mouth.seal)
         rotations = {
@@ -129,14 +155,7 @@ class Expression:
         for side, sign in SIDES:
             suffix = "." + sign
             blink = self.blink_left if side > 0 else self.blink_right
-            pitch = yaw = 0
-            if focus is not None:
-                x, y, z = skull.T @ (focus - pose.point("eye" + suffix))
-                if hypot(x, y, z) < 1e-8:
-                    raise ValueError("Gaze target coincides with an eye")
-                pitch = min(23, max(-27, -degrees(atan2(z, hypot(x, y)))))
-                if hypot(x, y) > 1e-8:
-                    yaw = min(35, max(-35, degrees(atan2(x, -y))))
+            pitch, _, yaw = eyes["eye" + suffix]
             brow = min(1.0, max(-1.0, self.brows + side * self.asymmetry * 0.5))
             smile = min(1.0, max(-1.0, self.smile + side * self.corners * 0.2))
             tighten = self.squint * (1 - blink)
