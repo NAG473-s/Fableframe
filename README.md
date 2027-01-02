@@ -282,6 +282,26 @@ The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend i
 - Bind vertices to weighted joints with `skeleton.skin(mesh, weights)`, then call `deform(pose)`. Attach rigid equipment to `pose.matrix(joint)`.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
 
+### Follow-through
+
+`SpringTrack` follows a target that moves in straight lines between timing
+keys. Start with a low damping ratio for a loose ornament and raise it
+towards 1 to reduce overshoot. The last target stays put while the spring
+settles. Frequency is in Hz and key times are in seconds.
+
+```python
+from fableframe import SpringTrack
+
+swing = SpringTrack((0, (0, 0)), (0.25, (8, -5)), (0.4, (0, 0)),
+                    frequency=3.0, damping=0.37)
+pitch, roll = swing.at(0.56)
+angular_speed = swing.velocity(0.56)
+```
+
+Position and velocity are continuous through each target change. The
+closed-form response supports scalar and vector keys. Each sample depends
+only on the keys and time, so parallel workers can start on any frame.
+
 ### Walking with planted feet
 
 ```python

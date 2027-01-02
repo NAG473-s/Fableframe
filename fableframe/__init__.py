@@ -2,6 +2,7 @@
 """Fableframe — a small, headless studio for character animation."""
 
 from .acting import BlendShapes, Expression, Mouth, VisemeTrack
+from .animation import SpringTrack
 from .biped import Anatomy, fingers, human_skeleton
 from .camera import CameraTrack, orbit, project, pull_focus, unproject
 from .contact import SurfacePin
@@ -32,6 +33,7 @@ __all__ = [
     "Shot",
     "Skeleton",
     "Skin",
+    "SpringTrack",
     "StackedViews",
     "SurfacePin",
     "Timeline",
