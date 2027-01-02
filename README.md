@@ -57,8 +57,10 @@ shots follow one uninterrupted performance. Try shot 3 for the landing and
 shot 4 for the shift in focus from the insect to her eyes.
 
 - [Performance](examples/firefly/performance.py) blends a distance-driven walk
-  into a two-arm reach. The gaze leads the head, slips down to the waiting
-  palm and returns to the insect.
+  into a two-arm reach. Both soles settle before Mira leans in. Lumbar,
+  thoracic and cervical joints share the turn. Her right fingertips rest on
+  a satchel that swings from the belt with the thigh. The gaze leads the
+  head, slips down to the waiting palm and returns to the insect.
 - [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
   Curved corneas sit under articulated lids. The outer lid and lip rings
   share their positions and normals with the moving face. A dental arch,

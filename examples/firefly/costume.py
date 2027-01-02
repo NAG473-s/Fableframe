@@ -22,7 +22,7 @@ from fableframe.geometry import (
 )
 from fableframe.groom import frames
 
-from .performance import RIG
+from .performance import RIG, satchel_frame
 from .portrait import SKIN, portrait
 
 COAT = "13737a"
@@ -32,6 +32,14 @@ BOOT = "70312c"
 CAPE = "d64529"
 PANTS = "24315a"
 
+# Centre, semi-axes, superellipsoid exponent and dye in satchel space.
+SATCHEL = (
+    ((-0.165, -0.062, -0.026), (0.095, 0.06, 0.098), 0.52, "793823"),
+    ((-0.164, -0.101, 0.013), (0.096, 0.035, 0.063), 0.53, "9d4c2b"),
+    ((-0.164, -0.134, -0.021), (0.023, 0.007, 0.032), 0.59, "743122"),
+)
+CLASP = (-0.164, -0.14, -0.024)
+
 
 def trim(path, radius=0.003, color=GOLD, material=M.FABRIC):
     return tube(path, radius, color, material, n=8, steps=32)
@@ -39,6 +47,33 @@ def trim(path, radius=0.003, color=GOLD, material=M.FABRIC):
 
 def loft(profile, color, material=M.FABRIC, power=1):
     return rings(spline(profile, 34), color, material, n=56, power=power)
+
+
+@lru_cache(maxsize=1)
+def satchel():
+    # Keep the thick leather case and flap rigid at the belt. The hand
+    # follows these same surfaces even when the coat folds at the hips.
+    pieces = [ball(p, radii, dye, M.LEATHER, n=48, power=power) for p, radii, power, dye in SATCHEL]
+    pieces.extend(
+        [
+            trim(
+                [
+                    (-0.252, -0.117, 0.009),
+                    (-0.228, -0.133, -0.026),
+                    (-0.205, -0.132, -0.038),
+                    (-0.159, -0.133, -0.042),
+                    (-0.110, -0.131, -0.034),
+                    (-0.077, -0.122, -0.006),
+                ],
+                0.0021,
+                "df8950",
+            ),
+            ball(CLASP, (0.019, 0.01, 0.019), GOLD, M.METAL, n=24),
+            hoop((-0.164, -0.149, -0.024), 0.013, 0.0014, "ffde82", M.METAL, rot=(90, 0, 0), n=24),
+            gem((-0.164, -0.152, -0.024), (0.009, 0.006, 0.009), "24babc"),
+        ]
+    )
+    return merge(pieces)
 
 
 @lru_cache(maxsize=1)
@@ -99,7 +134,8 @@ def coat():
             pieces.append(
                 ball((side * 0.048, -0.089 - 0.003 * j, h), (0.011, 0.007, 0.012), GOLD, M.METAL, n=16)
             )
-    # A cross-body bag and fittings with seams raised above the leather.
+    # Only the coat hem follows the thighs. The strap bends with the torso.
+    cloth = sum(len(part.vertices) for part in pieces)
     pieces.append(
         tube(
             [
@@ -107,35 +143,26 @@ def coat():
                 (-0.099, -0.108, 0.066),
                 (-0.065, -0.1, 0.176),
                 (0.041, -0.113, 0.312),
-                (0.137, -0.078, 0.43),
-                (0.114, 0.028, 0.468),
+                (0.126, -0.081, 0.412),
+                (0.14, -0.031, 0.468),
+                (0.131, 0.029, 0.476),
+                (0.114, 0.078, 0.421),
+                (0.029, 0.112, 0.314),
+                (-0.066, 0.096, 0.211),
+                (-0.121, 0.071, 0.113),
+                (-0.164, 0.037, 0.069),
+                (-0.168, -0.017, 0.034),
             ],
             0.019,
             "713224",
             M.LEATHER,
             flat=0.26,
             n=12,
-            steps=32,
+            steps=78,
             up=(0, -1, 0),
         )
     )
-    pieces.extend(
-        [
-            ball((-0.165, -0.062, -0.026), (0.095, 0.06, 0.098), "793823", M.LEATHER, n=28, power=0.52),
-            ball((-0.164, -0.101, 0.013), (0.096, 0.035, 0.063), "9d4c2b", M.LEATHER, n=24, power=0.53),
-            ball((-0.164, -0.14, -0.024), (0.019, 0.01, 0.019), GOLD, M.METAL, n=16),
-            trim(
-                [
-                    (-0.252, -0.117, 0.009),
-                    (-0.213, -0.131, -0.036),
-                    (-0.153, -0.131, -0.045),
-                    (-0.087, -0.121, -0.011),
-                ],
-                0.003,
-                "d5905a",
-            ),
-        ]
-    )
+
     # Move the hem with the thighs and keep the belt on the pelvis. The
     # shoulder seam follows the rib cage while the fabric in between twists.
     mesh = merge(pieces)
@@ -146,7 +173,11 @@ def coat():
         return t * t * (3 - 2 * t)
 
     left = smooth(0.5 + x / 0.157)
-    skirt = 0.924 * smooth(-z / 0.104)
+    # Let the hem slide behind the satchel. Keep the inside panel loose
+    # enough to fan over the thigh below the bottom of the case.
+    pinned = smooth((-x - 0.024) / 0.057) * smooth(-mesh.vertices[:, 1] / 0.068)
+    skirt = 0.924 * smooth(-z / 0.104) * (1 - 0.075 * pinned)
+    skirt[cloth:] = 0
     spine = smooth((z - 0.09) / 0.15)
     chest = smooth((z - 0.24) / 0.118)
     weights = {
@@ -481,6 +512,7 @@ def traveller(acting, t, footprints=None):
     pieces = [
         portrait(pose, acting.face, t),
         coat().deform(pose),
+        satchel().moved(satchel_frame(pose)),
         scarf(t, pose),
         tube(
             [pose.point("chest"), pose.point("neck"), pose.point("head")],

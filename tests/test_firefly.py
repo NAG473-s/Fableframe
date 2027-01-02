@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from examples import firefly as study
-from examples.firefly.costume import boot, hand, palm
+from examples.firefly.costume import CLASP, SATCHEL, boot, hand, palm, satchel_frame
 from examples.firefly.firelight import legs, tripod
 from examples.firefly.performance import LANDING, LAUNCH, REST, RIG, WALK, performance
 from examples.firefly.portrait import eye, mouth, shapes
@@ -100,7 +100,7 @@ class FireflyTests(unittest.TestCase):
         contacts = set()
         for i in range(0, 61, 2):
             a = performance(i / 24)
-            feet = WALK.feet(a.distance, origin=(0, REST, 0))
+            feet = WALK.feet(a.distance, origin=(0, REST, 0), plant=a.plant)
             for sign, foot in feet.items():
                 points = boot().vertices[:, :3]
                 m = a.pose.matrix("ankle." + sign)
@@ -110,6 +110,42 @@ class FireflyTests(unittest.TestCase):
                     self.assertLess(height, 0.003)
                     contacts.add(foot.contact)
         self.assertEqual(contacts, {"flat", "heel", "toe"})
+
+    def test_weight_shift_after_stopping_keeps_both_feet_planted(self):
+        poses = [performance(t).pose for t in np.linspace(2.5, 7.5, 21)]
+        hips = np.array([pose.point("pelvis") for pose in poses])
+        self.assertGreater(np.ptp(hips[:, 0]), 0.04)
+        self.assertGreater(np.ptp(hips[:, 1]), 0.092)
+        for side in "LR":
+            ankle = "ankle." + side
+            for pose in poses:
+                np.testing.assert_allclose(pose.matrix(ankle), poses[0].matrix(ankle), atol=1e-6)
+                np.testing.assert_allclose(pose.matrix(ankle)[:3, :3], np.eye(3), atol=1e-6)
+
+    def test_hand_clears_the_satchel_then_rests_on_the_flap(self):
+        for t in (0.29, 0.32, 0.62, 1.18, 1.56, 1.98, 2.43, 2.95, 3.58, 4.49, 5.42, 5.91, 6.14, 7.46):
+            pose = performance(t).pose
+            surface = hand(pose, "R").vertices[:, :3]
+            frame = satchel_frame(pose)
+            v = (surface - frame[:3, 3]) @ frame[:3, :3]
+            nearby = np.zeros(len(v), dtype=bool)
+            for center, radii, power, _ in (*SATCHEL, (CLASP, (0.019, 0.01, 0.019), 1, None)):
+                # Evaluate each superellipsoid and estimate signed distance
+                # from its implicit function and local gradient.
+                r = np.abs((v - center) / radii)
+                n = 2 / power
+                scale = (r**n).sum(axis=1) ** (1 / n)
+                self.assertGreater(scale.min(), 1, t)
+                grad = np.linalg.norm((r / scale[:, None]) ** (n - 1) / radii, axis=1)
+                nearby |= (scale - 1) / grad < 0.0016
+            if 2.85 <= t <= 5.94:
+                for name in ("thumb", "index", "middle", "ring", "little"):
+                    tip = pose.point(name + "Tip.R")
+                    self.assertLess(
+                        np.linalg.norm(surface[nearby] - tip, axis=1).min(), 0.011, (t, name)
+                    )
+            else:
+                self.assertFalse(nearby.any(), t)
 
     def test_landing_follows_the_moving_palm(self):
         offsets = []
@@ -153,7 +189,7 @@ class FireflyTests(unittest.TestCase):
         np.testing.assert_array_equal(original, mesh.vertices)
 
     def test_transition_to_the_reach_has_no_pop(self):
-        for t in (1.58, 1.7, 2.4, 3.54, LANDING, LAUNCH):
+        for t in (1.528, 1.58, 1.7, 2.1, 2.4, 2.85, 3.54, LANDING, 5.94, LAUNCH, 6.46):
             a, b = (performance(t + x).pose for x in (-0.0001, 0.0001))
             for side in "LR":
                 for joint in ("shoulder", "elbow", "wrist", "indexTip"):

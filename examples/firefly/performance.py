@@ -69,6 +69,7 @@ class Acting:
     distance: float
     pulse: float
     flight: float
+    plant: float
 
     @property
     def eyes(self):
@@ -98,6 +99,58 @@ def offer(pose, t, lift):
     fingers(pose, "L", rest, 0.23 + 0.047 * lift, t, curls=curls)
 
 
+def satchel_frame(pose):
+    # The upper hinge is sewn to a belt loop. Ride up over the forward
+    # thigh without copying the entire hip rotation into the flap.
+    pelvis = pose.matrix("pelvis")
+    x, y, z = pelvis[:3, :3].T @ (pose.point("knee.R") - pose.point("hip.R"))
+    pitch = np.degrees(np.arctan2(y, -z))
+    swing = min(0, pitch - 1.8) * 0.72
+    hinge = (-0.165, -0.062, 0.076)
+    offset = (-0.179 + 0.22 * x, -0.084 + 0.062 * y, 0.073)
+    return pelvis @ transform(offset, (swing, -2.6, -7.5)) @ transform(-np.array(hinge))
+
+
+def rest_hand(pose, t, settle):
+    # Two grips in the bag's local frame. Each key gives wrist position
+    # (mm), Euler rotation (degrees), four finger curls and a thumb curl.
+    grip = curve(t, (2.66, 0), (3.53, 0.9), (4.39, 0.16), (4.72, 0.01), (5.46, 0.93), (5.92, 0.29))
+    hold = ease(t, 2.1, 2.85) * (1 - ease(t, 5.94, 6.46))
+    a = np.array([-282.58, -131.46, 98.64, 9.44, 57.26, 164.02, 0.3234, 0.2352, 0.1575, 0.1561, 0.4057])
+    b = np.array(
+        [-273.16, -136.62, 102.18, 9.57, 58.01, 167.68, 0.3039, 0.2143, 0.1618, 0.1208, 0.4518]
+    )
+    target = a * (1 - grip) + b * grip
+    bag = satchel_frame(pose)
+    contact = bag[:3, 3] + bag[:3, :3] @ (0.001 * target[:3])
+    free = curve(
+        t,
+        (1.7, (-0.397, -0.143, 0.038)),
+        (2.073, (-0.368, -0.204, 0.088)),
+        (2.51, (-0.332, -0.232, 0.107)),
+        (5.92, (-0.338, -0.234, 0.118)),
+        (6.43, (-0.331, -0.232, 0.111)),
+        (7.04, (-0.354, -0.179, 0.057)),
+        (7.52, (-0.372, -0.149, 0.035)),
+    )
+    relaxed = pose.point("pelvis", free)
+    pole = pose.point("pelvis", (-0.511, 0.145, 0.241))
+    pose.reach(
+        "shoulder.R", "elbow.R", "wrist.R", relaxed + (contact - relaxed) * hold, pole, weight=settle
+    )
+    twist = curve(t, (1.53, 63), (2.7, 57), (5.88, 56), (6.54, 41), (7.48, 23))
+    normal = pose.matrix("pelvis")[:3, :3] @ transform(rot=(11, twist, 131))[:3, :3]
+    pose.orient("wrist.R", normal, weight=ease(t, 1.528, 2.656))
+    pose.orient("wrist.R", bag[:3, :3] @ transform(rot=target[3:6])[:3, :3], weight=hold)
+    curls = {}
+    for i, digit in enumerate((*FINGERS, "thumb")):
+        curl = curve(
+            t - i * 0.026, (1.7, 0.315), (2.32, 0.194), (5.84, 0.217), (6.52, 0.143), (7.38, 0.267)
+        )
+        curls[digit] = curl * (1 - hold) + target[6 + i] * hold
+    fingers(pose, "R", 0.315, 0.05, 0, curls=curls)
+
+
 def performance(t):
     # The feet are in double support when the traveller stops.
     distance = curve(t, (-0.29, -0.263), (0, 0), (1.2, 1.103), (1.77, 1.54), (2.28, REST))
@@ -105,15 +158,45 @@ def performance(t):
     breathe = sin(t * 3.2 - 0.44)
     bend = 0.058 * ease(t, 1.88, 3.97) * (1 - ease(t, 5.57, 6.53))
     settle = ease(t, 1.7, 2.4)
+    # Bring both soles down before leaning over the forward right foot.
+    # A shift onto the back leg leads the upward glance as the insect leaves.
+    plant = ease(t, 2.06, 2.496)
+    sway, lean = curve(
+        t,
+        (1.84, (0, 0)),
+        (2.27, (-0.018, 0.035)),
+        (2.75, (-0.009, 0.027)),
+        (3.53, (-0.023, 0.054)),
+        (4.39, (-0.028, 0.063)),
+        (4.92, (-0.019, 0.051)),
+        (5.66, (-0.012, 0.056)),
+        (6.32, (0.009, 0.025)),
+        (6.97, (0.017, -0.035)),
+        (7.5, (0.007, -0.024)),
+    )
+    startle = curve(t, (5.84, 0), (6.12, 1), (6.536, -0.11), (6.91, 0))
     chest = 1.25 * breathe + 6.5 * ease(t, 2.19, 4.0) - 9 * ease(t, 5.83, 6.41)
     pose = WALK.at(
         distance,
         origin=(0, REST, 0),
         swing=0.89 - 0.62 * settle,
         crouch=bend + settle * (0.014 + 0.004 * breathe),
+        plant=plant,
+        balance=(sway, lean),
     )
     phase = tau * (distance / (2 * WALK.step) - 0.04)
-    pose.turn("chest", (chest, -3 * raise_arm, -7.5 * cos(phase) + 13 * raise_arm))
+    # Carry the turn through the spine. Stagger the ribs, shoulders and head
+    # so the first reaction travels down the body and eases back out.
+    roll = curve(t, (1.42, 0), (2.4, 1.6), (3.7, 3.1), (5.03, 1.6), (6.2, 2.6), (7.4, -0.9))
+    twist = curve(t, (1.26, 0), (2.08, 3.6), (2.97, -0.67), (5.76, 1.14), (6.37, 4.2), (7.5, -6.4))
+    pose.turn_many(
+        {
+            "L4": (chest * 0.13, roll * 0.42, twist * 0.22),
+            "L2": (chest * 0.11, roll * 0.39, twist * 0.2),
+            "T10": (chest * 0.12, roll * 0.19, twist * 0.24),
+            "chest": (chest * 0.64, -3 * raise_arm, -7.5 * cos(phase) + 13 * raise_arm + twist * 0.34),
+        }
+    )
     yaw = curve(
         t,
         (0, -7),
@@ -122,7 +205,8 @@ def performance(t):
         (1.75, 33),
         (2.48, 24),
         (3.19, 9.5),
-        (3.81, 19.5),
+        (3.58, 21),
+        (3.844, 26.4),
         (4.326, 16),
         (5.07, 12),
         (5.72, 13),
@@ -144,7 +228,8 @@ def performance(t):
         (4.64, 9),
         (5.14, 3),
         (5.76, 10),
-        (6.12, 8),
+        (5.97, 8.74),
+        (6.14, 1.15),
         (6.745, -22),
         (6.98, -25),
         (7.53, -49.5),
@@ -156,24 +241,40 @@ def performance(t):
     # follows the catch, then the shoulders release as the beetle leaves.
     nod = 1.8 * ease(t, 4.27, 4.45) - 1.8 * ease(t, 4.45, 4.77)
     pitch += 0.57 * breathe - 0.77 * chest + nod
-    yaw += -7 * raise_arm + 4.4 * cos(phase)
+    yaw += -7 * raise_arm + 4.4 * cos(phase) - 0.69 * twist
+    tilt -= 0.56 * roll
     pose.turn_many(
         {
-            "neck": (0.36 * pitch, 0.21 * tilt, 0.34 * yaw),
-            "head": (0.64 * pitch, 0.79 * tilt, 0.66 * yaw),
-            "clavicle.L": (-1.6 * breathe, -4.7 * raise_arm, -4.2 * raise_arm),
-            "clavicle.R": (0.6 * breathe, -1.32 * settle, 1.67 * settle),
+            "neck": (0.27 * pitch, 0.16 * tilt, 0.28 * yaw),
+            "C5": (0.092 * pitch, 0.092 * tilt, 0.117 * yaw),
+            "C3": (0.117 * pitch, 0.135 * tilt, 0.157 * yaw),
+            "head": (0.521 * pitch, 0.613 * tilt, 0.446 * yaw),
+            "clavicle.L": (
+                -1.6 * breathe,
+                -4.7 * raise_arm - 2.4 * startle,
+                -4.2 * raise_arm + twist * 0.47,
+            ),
+            "clavicle.R": (
+                0.6 * breathe,
+                -1.32 * settle + 3.1 * startle,
+                1.67 * settle - 0.498 * twist,
+            ),
         }
     )
     # Turn the palms inward during the walk, allowing the right thumb to
     # brush the outer flap instead of letting the fingers enter the bag.
-    pose.turn("wrist.R", (-4, 4, 68 + 33 * settle))
+    pose.turn("wrist.R", (-4, 4, 68 + 11 * settle))
     pose.turn("wrist.L", (-3, -3, -65))
-    pose.turn("shoulder.R", (4 + 20 * (0.89 - 0.62 * settle) * cos(phase), 11 + 3 * cos(phase) ** 2, 0))
+    pose.turn(
+        "shoulder.R",
+        (
+            4 + 20 * (0.89 - 0.62 * settle) * cos(phase),
+            17.84 + 2.18 * cos(phase) ** 2 - 0.54 * sin(phase),
+            0,
+        ),
+    )
     # Relax the far hand against the pouch and present the near palm.
-    if settle:
-        relaxed = np.array([-0.278, -0.157, 0.865 - bend])
-        pose.reach("shoulder.R", "elbow.R", "wrist.R", relaxed, (-0.49, 0.136, 1.04), weight=settle)
+    rest_hand(pose, t, settle)
     if raise_arm:
         goal = curve(
             t,
@@ -200,7 +301,6 @@ def performance(t):
         end = transform(rot=hand_angle(t))[:3, :3]
         pose.orient("wrist.L", end, weight=raise_arm)
     offer(pose, t, raise_arm)
-    fingers(pose, "R", 0.315 + 0.095 * settle, 0.05, t)
     palm = pose.point("wrist.L", PERCH)
     approach = curve(
         t,
@@ -272,4 +372,4 @@ def performance(t):
     target += np.array([0.0021 * sin(18 * t), 0.0015 * cos(24 * t), 0.0017 * sin(13 * t + 0.43)])
     face.apply(pose, target)
     pulse = 0.9 + 0.107 * sin(10 * t) + 0.18 * (1 - flight) + 0.37 * ease(t, 5.77, 6.28)
-    return Acting(pose, face, bug, palm, distance, pulse, flight)
+    return Acting(pose, face, bug, palm, distance, pulse, flight, plant)
