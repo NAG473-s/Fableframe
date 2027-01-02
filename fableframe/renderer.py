@@ -95,6 +95,18 @@ def _load():
         c_void_p,
     ]
     compiled.surface_pins.restype = c_int
+    compiled.ribbon_motion.argtypes = [
+        c_void_p,
+        c_int,
+        c_int,
+        c_double,
+        c_double,
+        c_double,
+        c_double,
+        c_int,
+        c_void_p,
+    ]
+    compiled.ribbon_motion.restype = c_int
     finish = compiled.develop_film
     finish.argtypes = [c_void_p, c_void_p, c_int]
     finish.restype = None

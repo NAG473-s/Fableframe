@@ -6,6 +6,7 @@ from .animation import SpringTrack
 from .biped import Anatomy, fingers, human_skeleton
 from .camera import CameraTrack, orbit, project, pull_focus, unproject
 from .contact import SurfacePin, surface_contact
+from .drape import RibbonTrack
 from .edit import FrameRange, Shot, Timeline
 from .exposure import Exposure, StackedViews
 from .geometry import Material, Mesh, merge
@@ -31,6 +32,7 @@ __all__ = [
     "Mesh",
     "Mouth",
     "Pose",
+    "RibbonTrack",
     "Shot",
     "Skeleton",
     "Skin",

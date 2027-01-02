@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "contact.hpp"
+#include "drape.hpp"
 #include "optics.hpp"
 #include <cstring>
 #include <exception>
@@ -264,6 +265,16 @@ extern "C" int surface_pins(const double *vertices, const int32_t *faces, int co
                             int32_t *indices, double *weights) {
     try {
         contact::cast({vertices, faces, count}, starts, axes, reach, rays, indices, weights);
+        return 0;
+    } catch (const std::exception &) {
+        return -1;
+    }
+}
+
+extern "C" int ribbon_motion(const double *keys, int count, int links, double step, double interval,
+                             double drag, double bend, int iterations, double *out) {
+    try {
+        drape::solve(keys, count, links, step, interval, drag, bend, iterations, out);
         return 0;
     } catch (const std::exception &) {
         return -1;

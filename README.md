@@ -477,6 +477,34 @@ Position and velocity are continuous through each target change. The
 closed-form response supports scalar and vector keys. Each sample depends
 only on the keys and time, so parallel workers can start on any frame.
 
+### Loose fabric and pinned ribbons
+
+Use a [`RibbonTrack`](fableframe/drape.py) for a scarf, a loose strap or
+a plait. Supply equally spaced knot positions from one continuous take.
+The native solver advances a chain under gravity, damping and bending
+resistance, holding the first link against a guide. Build once outside
+the frame loop. Shutter samples can arrive in any order.
+
+```python
+import numpy as np
+from fableframe import RibbonTrack
+from fableframe.geometry import tube, Material
+
+t = np.arange(361) / 120
+pins = np.column_stack((0.08 * np.sin(3*t), -0.14*t, 1.4 + 0.02*np.cos(5*t)))
+tail = RibbonTrack(pins, (-0.6, 1, 0), rate=120, length=0.65,
+                   acceleration=(-1, 2, -9.81), bend=0.44, drag=4.2)
+path = tail.at(1.153)
+cord = tube(path, 0.006, "9e2940", Material.FABRIC)
+```
+
+Rate is in samples per second. Length is in metres. Both the guide and
+acceleration can vary per sample. Use `origin=` when sampling to pin the
+strip to an exact animated point between input times. Its length stays
+constant even when the directions change. Set `settle=0` for a straight
+initial pose. The track describes a centreline. Shape the fabric around
+it and check clearance against other objects in the shot.
+
 ### Walking with planted feet
 
 ```python

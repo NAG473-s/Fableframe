@@ -132,6 +132,7 @@ class Take:
                 "animation.py",
                 "camera.py",
                 "contact.py",
+                "drape.py",
                 "lamps.py",
                 "edit.py",
                 "production.py",
