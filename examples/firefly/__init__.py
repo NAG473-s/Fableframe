@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: LicenseRef-Fableframe-Production
+"""The Firefly. A silent character and lighting study in five shots."""
+
+from fableframe import CameraTrack, Exposure, Lamp, Lighting, Shot, Timeline, merge, orbit, pull_focus
+from fableframe.animation import ease
+from fableframe.finish import film_finish
+
+from .costume import traveller
+from .firelight import lantern, sparks
+from .garden import garden
+from .performance import performance
+
+FPS = 24
+SIZE = (1080, 1920)
+SOURCES = ("costume.py", "portrait.py", "performance.py", "firelight.py", "garden.py")
+EDIT = Timeline(
+    Shot("The path", 1.75, 0),
+    Shot("Invitation", 1.625, 1.75),
+    Shot("Touchdown", 1.375, 3.375),
+    Shot("A smile", 1.5, 4.75),
+    Shot("Into the trees", 1.25, 6.25),
+)
+CUTS, DURATION = EDIT.cuts, EDIT.duration
+
+# Frame the action on the path, allowing the actor to walk into a tighter
+# shot. These keys are independent of the vertical bob of her gait.
+WIDE = CameraTrack(
+    (0.0, orbit((-0.075, 1.58, 0.88), 2.39, -5, 4, lens=44, fstop=2.2)),
+    (0.9, orbit((0.178, 0.76, 0.93), 2.27, -5, 3, lens=44, fstop=2.2)),
+    (1.75, orbit((0.214, 0.09, 1.10), 2.00, -8, 1, lens=45, fstop=2.5)),
+)
+INVITATION = CameraTrack(
+    (1.75, orbit((0.214, -0.13, 1.293), 1.482, -9, 5, lens=58, fstop=2.9)),
+    (2.53, orbit((0.171, -0.202, 1.291), 1.352, -16, 4, lens=61, fstop=2.9)),
+    (3.375, orbit((0.105, -0.249, 1.314), 1.121, -21, 3, lens=64, fstop=3.6)),
+)
+MACRO = CameraTrack(
+    (3.375, orbit((0.207, -0.442, 1.39), 0.483, -38, 3, lens=56, fstop=6.3)),
+    (3.818, orbit((0.222, -0.44, 1.352), 0.375, -33, 6, lens=57, fstop=6.3)),
+    (4.38, orbit((0.159, -0.44, 1.247), 0.251, -26, 13, lens=57, fstop=6.3)),
+    (4.75, orbit((0.15, -0.429, 1.266), 0.257, -21, 16, lens=57, fstop=6.3)),
+)
+SMILE = CameraTrack(
+    (4.75, orbit((0.073, -0.243, 1.332), 0.867, -18, 10, lens=66, fstop=3.3)),
+    (5.67, orbit((0.067, -0.235, 1.356), 0.836, -10, 11, lens=66, fstop=3.7)),
+    (6.25, orbit((0.132, -0.218, 1.41), 1.124, 1, 2, lens=62, fstop=4.5)),
+)
+FAREWELL = CameraTrack(
+    (6.25, orbit((0.107, -0.13, 1.33), 1.60, -8, -3, lens=40, fstop=2.4)),
+    (6.76, orbit((0.054, -0.14, 1.478), 1.708, -3, -7, lens=38, fstop=2.3)),
+    (7.5, orbit((-0.044, -0.067, 1.78), 1.932, 8, -14, lens=38, fstop=2.2)),
+)
+CAMERAS = dict(zip(EDIT.shots, (WIDE, INVITATION, MACRO, SMILE, FAREWELL), strict=True))
+
+
+def camera_at(t, acting):
+    track = CAMERAS[EDIT.at(t).shot]
+    camera = track.at(t)
+    if track is WIDE:
+        return pull_focus(camera, acting.bug, acting.eyes, ease(t, 0.045, 0.43))
+    if track is MACRO:
+        return pull_focus(camera, acting.bug)
+    if track is SMILE:
+        return pull_focus(camera, acting.bug, acting.eyes, ease(t, 4.76, 5.25))
+    if track is FAREWELL:
+        return pull_focus(camera, acting.eyes, acting.bug, ease(t, 6.65, 7.44))
+    return pull_focus(camera, acting.eyes)
+
+
+def scene(t):
+    actor = performance(t)
+    camera = camera_at(t, actor)
+    beetle, glow = lantern(actor, t, camera)
+    environment, lamps = garden(t, camera)
+    edge = Lamp(
+        (1.13, 1.98, 2.1),
+        (8.99, 3.717, 1.417),
+        0.197,
+        reach=4.5,
+        target=(0, 0.347, 1.43),
+        beam=55,
+        feather=0.47,
+    )
+    light = Lighting(
+        sky=(0.026, 0.075, 0.223),
+        haze=(0.033, 0.081, 0.147),
+        key=(-0.62, -0.86, 0.394),
+        sun=(1.03, 0.49, 0.574),
+        key_color=(0.74, 0.804, 1.01),
+        sun_color=(2.83, 1.132, 0.525),
+        exposure=0.96,
+        ambient=0.51,
+        bloom=0.267,
+        fog=0.052,
+        mist=0.018,
+        subsurface=0.007,
+        clouds=0.043,
+        lamps=(glow, edge, *lamps),
+    )
+    mesh = merge([environment, traveller(actor, t), beetle, sparks(t, camera)])
+    return mesh, camera, light
+
+
+def exposure(t):
+    if CAMERAS[EDIT.at(t).shot] is MACRO:
+        return Exposure(12, 104, 14)
+    return Exposure(10, 120, 12)
+
+
+def composite(frame, t):
+    return film_finish(frame)

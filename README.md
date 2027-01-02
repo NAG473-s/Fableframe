@@ -6,8 +6,8 @@ Fableframe is a scriptable 3D animation studio. An author writes a scene in Pyth
 
 The **Fableframe engine**, tools, tests and documentation are available under
 [Apache 2.0](LICENSE). The production material for [Test 663](examples/test663/LICENSE),
-[The Sliding Boot](examples/sliding_boot/LICENSE), [The Bridge Upgrade](examples/hay_bridge/LICENSE)
-and the [finished films](films/LICENSE)
+[The Sliding Boot](examples/sliding_boot/LICENSE), [The Bridge Upgrade](examples/hay_bridge/LICENSE),
+[The Firefly](examples/firefly/LICENSE) and the [finished films](films/LICENSE)
 are separately reserved. See the
 [licensing guide](LICENSING.md) for the scope of each notice.
 
@@ -49,6 +49,24 @@ The 1.5-second teaser and 22-second story make 564 distinct frames at 1080 × 19
 
 The vertical covers are separate illustrations made with OpenAI ImageGen using rendered frames from the respective films as references.
 
+## The Firefly
+
+Mira stops on a garden path and offers her hand to a passing firefly. This
+[silent acting study](examples/firefly) runs for 7.5 seconds at 24 fps. Five
+shots follow one uninterrupted performance. Try shot 3 for the landing and
+shot 4 for the shift in focus from the insect to her eyes.
+
+- [Performance](examples/firefly/performance.py) blends a distance-driven walk
+  into a two-arm reach. The gaze leads the head, slips down to the waiting
+  palm and returns to the insect.
+- [Portrait](examples/firefly/portrait.py) sculpts the face in head space.
+  Eyelids, brows, cheeks, lips, jaw and loose hair follow the performance.
+  [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
+  shoulder girdle and hips.
+- [Firelight](examples/firefly/firelight.py) moves a warm lamp with the
+  beetle's abdomen. The [garden](examples/firefly/garden.py) batches the
+  foliage, stones, flowers and lanterns and caches the stationary geometry.
+
 ## Render on Linux
 
 The tested setup uses Python 3.11 and GCC with OpenMP. The film captions use the Open Sans and DejaVu Sans Mono system fonts. Compact MP4 delivery additionally uses the system development packages for OpenH264 and VisualOn AAC. The first call compiles a shared library into `.cache/`. Only run scene modules you trust, as the renderer imports them as Python code.
@@ -64,6 +82,10 @@ export OMP_WAIT_POLICY=PASSIVE
 
 # Render the Apache-licensed human armature study without the film assets.
 uv run --frozen python -m fableframe examples.pose_study renders/pose.png --time 1
+
+# Check the acting study, then inspect a single portrait with full lighting.
+uv run --frozen python -m fableframe examples.firefly renders/study.mp4 --size 270x480 --draft --jobs 4
+uv run --frozen python -m fableframe examples.firefly renders/mira.png --time 5.32
 
 # Inspect the opening frame, or a shot without screen graphics.
 uv run --frozen python -m fableframe examples.test663 renders/teaser.png --time 0
