@@ -193,6 +193,62 @@ stereo PCM sample pairs from the master. The MP4 averaged 43.15 dB luma
 PSNR against the master. The decoded AAC mix aligned to the source with
 zero samples of delay.
 
+### Reusing shadows and the ray hierarchy within a single exposure
+
+The [hold benchmark](hold.py) renders the same frozen comparison in two
+ways. The first builds both directional shadow maps and the ray hierarchy
+for every subpixel offset. The second builds them once per camera. Every
+offset still evaluates visibility, indirect lighting, reflections, skin,
+atmosphere and the lens. Both paths accumulate linear float32 RGB in the
+same order. The benchmark checks the whole array after each run.
+
+```sh
+OMP_NUM_THREADS=1 uv run --frozen python -m benchmarks.hold --scale 3 --samples 6 --rounds 4
+OMP_NUM_THREADS=1 uv run --frozen python -m benchmarks.hold --scale 1 --samples 18 --rounds 4
+```
+
+These four-pair medians were measured on the Xeon Platinum 8573C with one
+render thread, 14 indirect rays per probe and full lens and shadow quality.
+The tests alternated the order of the two paths. Other local CPU work was
+running during part of the test. The full-resolution shared runs ranged
+from 87.9 to 132.5 s. Results vary with contention.
+
+| One frozen comparison | Separate | Shared | Median time saved |
+| --- | ---: | ---: | ---: |
+| 360 × 640, 6 samples | 7.699 s | 4.069 s | 47.1% |
+| 1080 × 1920, 18 samples | 100.408 s | 90.402 s | 10.0% |
+
+These figures cover one plate before tone mapping, titles or encoding.
+Moving exposures with different poses still rebuild their shadow maps.
+The full-resolution sum had SHA-256
+`23a3eeb9ec9fde335aa3e398ba885a56a380c0ea3444ee1abda896596f4ff6d9`
+in every trial.
+
+### Peak memory for a moving shot
+
+A separate test released the surface buffer after shading and reused the
+gloss and prefilter buffers for defocus and bloom. Each row measures the
+maximum resident set of a fresh Linux process, including the scene and
+renderer, in MiB. The library was already compiled. Each process evaluated
+one 1080 × 1920 linear sample with the same jitter as the Test 663 benchmark,
+12 indirect rays and one render thread. Times in this table are scene
+times passed directly to `scene(t)`.
+
+| Scene | Time | Before | With buffer reuse |
+| --- | ---: | ---: | ---: |
+| The Bridge Upgrade | 2.40 s | 743.5 | 600.8 |
+| The Bridge Upgrade | 19.40 s | 674.1 | 533.1 |
+| The Bridge Upgrade | 21.50 s | 657.6 | 507.2 |
+| Test 663 | 6.37 s | 860.4 | 741.3 |
+| Test 663 | 21.88 s | 724.0 | 621.7 |
+
+All five raw RGB hashes matched. A separate comparison across eight views
+from the three films, four pairs per view, measured 149.57 s total before
+and 149.13 s after. This is a memory improvement with little change to
+aggregate render time. The comparison excluded scene construction and
+checked every channel for equality. The split-screen tests used the upper
+1080 × 960 view.
+
 ### The Bridge Upgrade and the cost of the comparison
 
 The [bridge scene](../examples/hay_bridge/scene.py) produced 564 unique frames

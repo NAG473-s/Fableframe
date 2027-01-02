@@ -65,7 +65,8 @@ static void blur(vector<V> &pixels, int w, int h, int radius, vector<V> &tmp) {
     }
 }
 
-static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, uint8_t *rgb) {
+static void develop(vector<V> hdr, vector<V> scratch, const Buffer &g, const Settings &s, uint8_t *rgb,
+                    bool add) {
     int ss = s.samples, w = s.width, h = s.height;
     vector<float> radius(hdr.size());
     float aperture = .0005f * s.lens * g.view.focal / s.fstop;
@@ -73,18 +74,20 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
     for (int i = 0; i < int(radius.size()); ++i)
         radius[i] = std::min(g.view.h * .023f, aperture * std::abs(1 / g.depth[i] - 1 / s.focus));
     // A small prefilter suppresses high-frequency shimmer in distant bokeh.
-    vector<V> scratch;
-    vector<V> soft;
+    vector<V> image, bright;
     if (s.quality) {
-        soft = hdr;
-        blur(soft, g.view.w, g.view.h, std::max(1, g.view.h / 515), scratch);
+        image = hdr;
+        blur(image, g.view.w, g.view.h, std::max(1, g.view.h / 515), scratch);
 #pragma omp parallel for
         for (int i = 0; i < int(radius.size()); ++i)
-            soft[i] = mix(hdr[i], soft[i], smooth(2.f, 6.f, radius[i]));
+            hdr[i] = mix(hdr[i], image[i], smooth(2.f, 6.f, radius[i]));
     }
-    const auto &src = s.quality ? soft : hdr;
+    // The prefilter output and its scratch buffer have both expired.
+    // Recycle them for the downsampled image and bloom threshold.
+    image.resize(w * h);
+    bright.swap(scratch);
+    bright.resize(w * h);
     auto energy = focusEmission(g, s, aperture);
-    vector<V> image(w * h), bright(w * h);
 #pragma omp parallel for schedule(dynamic, 8)
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
@@ -92,7 +95,7 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
             for (int dy = 0; dy < ss; ++dy)
                 for (int dx = 0; dx < ss; ++dx) {
                     int u = x * ss + dx, v = y * ss + dy;
-                    pixel += defocus(src, radius, u, v, g, s.quality ? 48 : 12);
+                    pixel += defocus(hdr, radius, u, v, g, s.quality ? 48 : 12);
                     if (!energy.empty())
                         pixel += energy[v * g.view.w + u];
                 }
@@ -101,6 +104,7 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
             bright[y * w + x] = pixel * sat((luma(pixel) - .7f) * .85f);
         }
     if (s.bloom > 0) {
+        scratch.swap(hdr);
         blur(bright, w, h, std::max(1, h / 100), scratch);
         blur(bright, w, h, std::max(1, h / 65), scratch);
         blur(bright, w, h, std::max(1, h / 55), scratch);
@@ -112,7 +116,15 @@ static void develop(const vector<V> &hdr, const Buffer &g, const Settings &s, ui
             float vignette = 1 - s.vignette * (sq(x * 2.f / w - 1) + sq(y * 2.f / h - 1));
             image[i] = (image[i] + bright[i] * s.bloom) * std::max(0.f, vignette);
         }
-    if (s.linear)
+    if (add) {
+        auto *sum = reinterpret_cast<float *>(rgb);
+#pragma omp parallel for
+        for (int i = 0; i < w * h; ++i) {
+            sum[3 * i] += image[i].x;
+            sum[3 * i + 1] += image[i].y;
+            sum[3 * i + 2] += image[i].z;
+        }
+    } else if (s.linear)
         std::memcpy(rgb, image.data(), image.size() * sizeof(V));
     else
         finish_frame(image.data(), rgb, w * h);
@@ -122,29 +134,53 @@ extern "C" void develop_film(const V *pixels, uint8_t *result, int count) {
     finish_frame(pixels, result, count);
 }
 
-extern "C" int render_frame(const Settings *settings, const Vertex *vertices, int nv,
-                            const Triangle *indices, int nt, uint8_t *rgb) {
-    try {
-        const Settings &s = *settings;
-        if (s.indirect < 0 || s.indirect > maxIndirect)
-            return 1;
-        int w = s.width * s.samples, h = s.height * s.samples;
-        float focal = std::max(w, h) * s.lens / 36;
+// A closed shutter has one pose and many sampling locations. Shadow maps
+// and ray geometry depend on that pose, never on a camera pixel offset.
+static int render_samples(Settings s, const Vertex *vertices, int nv, const Triangle *indices, int nt,
+                          uint8_t *rgb, const float *offsets, int samples) {
+    if (s.indirect < 0 || s.indirect > maxIndirect || samples < 1 || samples > 256 ||
+        (samples > 1 && (!offsets || !s.linear)))
+        return 1;
+    int w = s.width * s.samples, h = s.height * s.samples;
+    float focal = std::max(w, h) * s.lens / 36;
+    int size = s.quality ? std::clamp(std::max(w, h) * 5 / 4, 1792, 3072) : 896;
+    float span = std::max(1.65f, 1.34f * s.focus * 36 / s.lens);
+    Shadow key(s.target, s.key, size, span, s.keyRadius), sun(s.target, s.sun, size, span, s.sunRadius);
+    std::unique_ptr<RayScene> rays;
+    for (int sample = 0; sample < samples; ++sample) {
+        if (offsets) {
+            s.jitterX = offsets[2 * sample];
+            s.jitterY = offsets[2 * sample + 1];
+        }
         Buffer camera(View(s.eye, s.target, w, h, focal, s.roll), false);
         camera.view.shiftX = s.jitterX * s.samples;
         camera.view.shiftY = s.jitterY * s.samples;
-        int size = s.quality ? std::clamp(std::max(w, h) * 5 / 4, 1792, 3072) : 896;
-        float span = std::max(1.65f, 1.34f * s.focus * 36 / s.lens);
-        Shadow key(s.target, s.key, size, span, s.keyRadius),
-            sun(s.target, s.sun, size, span, s.sunRadius);
+        if (sample == 0) {
+            // An exception must be caught on the thread that raised it.
+            std::exception_ptr errors[4];
+            auto attempt = [&](int pass, auto fn) {
+                try {
+                    fn();
+                } catch (...) {
+                    errors[pass] = std::current_exception();
+                }
+            };
 #pragma omp parallel sections
-        {
+            {
 #pragma omp section
+                attempt(0, [&] { camera.draw<false>(vertices, nv, indices, nt); });
+#pragma omp section
+                attempt(1, [&] { key.draw<true>(vertices, nv, indices, nt); });
+#pragma omp section
+                attempt(2, [&] { sun.draw<true>(vertices, nv, indices, nt); });
+#pragma omp section
+                attempt(3, [&] { rays = std::make_unique<RayScene>(vertices, indices, nt, s); });
+            }
+            for (auto &error : errors)
+                if (error)
+                    std::rethrow_exception(error);
+        } else {
             camera.draw<false>(vertices, nv, indices, nt);
-#pragma omp section
-            key.draw<true>(vertices, nv, indices, nt);
-#pragma omp section
-            sun.draw<true>(vertices, nv, indices, nt);
         }
         // Reflection filtering, diffuse probes and shading all need the
         // same unit normal. Normalize once after opaque depth testing.
@@ -157,20 +193,43 @@ extern "C" int render_frame(const Settings *settings, const Vertex *vertices, in
             bool glossy = (m == Metal || m == Gem) && camera.depth[i] < s.focus + 1.61f;
             camera.filter[i] = m == Skin || glossy || m == Water ? m : 0;
         }
-        Bounce gi(s, key, sun, camera, vertices, indices, nt);
-        Lighting light{s, key, sun, camera, gi};
-        vector<V> hdr(w * h), gloss(w * h);
+        vector<V> hdr, gloss;
+        {
+            Bounce gi(s, key, sun, camera, *rays);
+            Lighting light{s, key, sun, camera, gi};
+            hdr.resize(w * h);
+            gloss.resize(w * h);
 #pragma omp parallel for schedule(dynamic, 8)
-        for (int y = 0; y < h; ++y)
-            for (int x = 0; x < w; ++x)
-                hdr[y * w + x] = light.shade(x, y, gloss[y * w + x]);
+            for (int y = 0; y < h; ++y)
+                for (int x = 0; x < w; ++x)
+                    hdr[y * w + x] = light.shade(x, y, gloss[y * w + x]);
+        }
+        // Diffusion, haze and optics read depth and material flags only.
+        vector<Surface>().swap(camera.surface);
         scatterSkin(hdr, camera, s);
         atmosphere(hdr, camera, sun, s);
 #pragma omp parallel for
         for (int i = 0; i < w * h; ++i)
             hdr[i] += gloss[i];
-        develop(hdr, camera, s, rgb);
-        return 0;
+        develop(std::move(hdr), std::move(gloss), camera, s, rgb, sample != 0);
+    }
+    return 0;
+}
+
+extern "C" int render_frame(const Settings *settings, const Vertex *vertices, int nv,
+                            const Triangle *indices, int nt, uint8_t *rgb) {
+    try {
+        return render_samples(*settings, vertices, nv, indices, nt, rgb, nullptr, 1);
+    } catch (const std::exception &) {
+        return 1;
+    }
+}
+
+extern "C" int render_hold(const Settings *settings, const Vertex *vertices, int nv,
+                           const Triangle *indices, int nt, uint8_t *rgb, const float *offsets,
+                           int samples) {
+    try {
+        return render_samples(*settings, vertices, nv, indices, nt, rgb, offsets, samples);
     } catch (const std::exception &) {
         return 1;
     }

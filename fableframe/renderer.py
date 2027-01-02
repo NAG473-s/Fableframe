@@ -68,6 +68,8 @@ def _load():
     fn = compiled.render_frame
     fn.argtypes = [POINTER(_Settings), c_void_p, c_int, c_void_p, c_int, c_void_p]
     fn.restype = c_int
+    compiled.render_hold.argtypes = [*fn.argtypes, c_void_p, c_int]
+    compiled.render_hold.restype = c_int
     finish = compiled.develop_film
     finish.argtypes = [c_void_p, c_void_p, c_int]
     finish.restype = None
@@ -145,6 +147,24 @@ def render(
     linear=False,
 ):
     """Render an sRGB image or an exposed linear float32 frame for shutter integration."""
+    return _render(mesh, camera, lighting, size, ss, quality, indirect, jitter, linear)
+
+
+def _hold(mesh, camera, lighting, size, ss, quality, indirect, offsets):
+    """Sum samples from one frozen pose, in the order of the pixel pattern."""
+    pattern = np.ascontiguousarray(offsets, dtype=np.float32)
+    if (
+        pattern.ndim != 2
+        or pattern.shape[1] != 2
+        or not 1 <= len(pattern) <= 256
+        or not np.isfinite(pattern).all()
+        or np.max(np.abs(pattern)) > 0.5
+    ):
+        raise ValueError("Invalid spatial sample offsets")
+    return _render(mesh, camera, lighting, size, ss, quality, indirect, (0, 0), True, pattern)
+
+
+def _render(mesh, camera, lighting, size, ss, quality, indirect, jitter, linear, offsets=None):
     w, h = size
     if not all(isinstance(v, (int, np.integer)) for v in (w, h, ss, indirect)):
         raise ValueError("Frame dimensions and sample counts must be integers")
@@ -216,8 +236,11 @@ def render(
     if not np.isfinite(v).all():
         raise ValueError("Invalid triangle mesh")
     pixels = np.empty((h, w, 3), dtype=np.float32 if linear else np.uint8)
-    if _load().render_frame(
-        byref(cfg), v.ctypes.data, len(v), f.ctypes.data, len(f), pixels.ctypes.data
-    ):
+    args = byref(cfg), v.ctypes.data, len(v), f.ctypes.data, len(f), pixels.ctypes.data
+    if offsets is None:
+        failed = _load().render_frame(*args)
+    else:
+        failed = _load().render_hold(*args, offsets.ctypes.data, len(offsets))
+    if failed:
         raise RuntimeError("Renderer failed to allocate frame")
     return pixels if linear else Image.fromarray(pixels)

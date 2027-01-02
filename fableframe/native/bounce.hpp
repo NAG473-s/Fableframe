@@ -473,7 +473,7 @@ struct Probe {
 class Bounce {
     const Settings &s;
     const Shadow &key, &sun;
-    RayScene scene;
+    const RayScene &scene;
     int pitch, w, h;
     vector<Probe> cache;
     vector<V> glossy;
@@ -561,8 +561,8 @@ class Bounce {
 
   public:
     Bounce(const Settings &settings, const Shadow &key, const Shadow &sun, const Buffer &g,
-           const Vertex *vertices, const Triangle *faces, int count)
-        : s(settings), key(key), sun(sun), scene(vertices, faces, count, s) {
+           const RayScene &rays)
+        : s(settings), key(key), sun(sun), scene(rays) {
         if (!s.indirect)
             return;
         auto &v = g.view;

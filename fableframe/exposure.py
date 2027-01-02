@@ -10,7 +10,7 @@ from itertools import pairwise
 import numpy as np
 from PIL import Image
 
-from .renderer import develop, render
+from .renderer import _hold, develop, render
 
 
 @dataclass(frozen=True)
@@ -29,18 +29,29 @@ class StackedViews:
         if any(not isinstance(view, tuple) or len(view) != 3 for view in self.views):
             raise ValueError("Each view needs a mesh, camera and lighting")
 
-    def sample(self, size, ss, quality, *, indirect, jitter, linear):
+    def _rows(self, size):
         width, height = size
         rows = len(self.views)
         if height < rows:
             raise ValueError("Each camera needs at least one row of pixels")
-        result = np.empty((height, width, 3), np.float32) if linear else Image.new("RGB", size)
         for i, view in enumerate(self.views):
-            top = i * height // rows
-            bottom = (i + 1) * height // rows
+            top, bottom = i * height // rows, (i + 1) * height // rows
+            yield view, top, bottom, (width, bottom - top)
+
+    def hold(self, size, ss, quality, indirect, offsets):
+        width, height = size
+        result = np.empty((height, width, 3), np.float32)
+        for view, top, bottom, row_size in self._rows(size):
+            result[top:bottom] = _hold(*view, row_size, ss, quality, indirect, offsets)
+        return result
+
+    def sample(self, size, ss, quality, *, indirect, jitter, linear):
+        width, height = size
+        result = np.empty((height, width, 3), np.float32) if linear else Image.new("RGB", size)
+        for view, top, bottom, row_size in self._rows(size):
             pixels = render(
                 *view,
-                (width, bottom - top),
+                row_size,
                 ss,
                 quality,
                 indirect=indirect,
@@ -107,14 +118,32 @@ class Exposure:
 
     def integrate(self, take, t):
         """Keep only the running RGB sum and the current subframe in memory."""
+        samples = [
+            (take.render_time(time), (x / take.ss, y / take.ss))
+            for time, (x, y) in self.instants(t, take.fps, take.scene.DURATION, take.cuts)
+        ]
+        first = samples[0][0]
+        if len(samples) > 1 and all(moment == first for moment, _ in samples):
+            view = take.scene.scene(first)
+            settings = (
+                take.size,
+                take.ss,
+                not take.draft,
+                self.indirect,
+                [offset for _, offset in samples],
+            )
+            if isinstance(view, StackedViews):
+                total = view.hold(*settings)
+            else:
+                total = _hold(*view, *settings)
+            total *= 1 / self.samples
+            return develop(total)
         previous_time = None
         total = None
-        for time, (x, y) in self.instants(t, take.fps, take.scene.DURATION, take.cuts):
-            moment = take.render_time(time)
+        for moment, jitter in samples:
             if moment != previous_time:
                 view = take.scene.scene(moment)
                 previous_time = moment
-            jitter = (x / take.ss, y / take.ss)
             if isinstance(view, StackedViews):
                 pixels = view.sample(
                     take.size,
