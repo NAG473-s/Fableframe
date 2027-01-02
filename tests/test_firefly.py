@@ -47,11 +47,17 @@ class FireflyTests(unittest.TestCase):
                 self.assertAlmostEqual(pos[0, 2], camera.focus)
             else:
                 self.assertTrue(((0.16 < xy[1]) & (xy[1] < 0.84)).all(), (i, xy))
-            if LANDING < t < LAUNCH:
+            # Both eyes should track during the near approach and the steep
+            # ascent. Deliberately break eye contact for the glance at the palm.
+            if 0.936 <= t <= 2.638 or t >= 3.015:
                 for side in "LR":
                     eye = a.pose.matrix("eye." + side)
                     direction = a.bug - eye[:3, 3]
-                    self.assertGreater(-eye[:3, 1] @ direction / np.linalg.norm(direction), 0.979)
+                    self.assertGreater(
+                        -eye[:3, 1] @ direction / np.linalg.norm(direction),
+                        np.cos(np.deg2rad(1)),
+                        (i, side),
+                    )
 
     def test_walking_contact_uses_the_rendered_sole(self):
         contacts = set()
