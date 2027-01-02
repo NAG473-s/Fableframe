@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from examples.sliding_boot import rehearsal as study
+from examples.sliding_boot.fencing import TIP, buckler, foil
 from examples.sliding_boot.motion import CONTACT, STOP, heel, reaction, strike
 from examples.sliding_boot.players import fitting, hair, kerchief, likeness, player, portrait, suit
 from examples.test663.actors import KNIGHT, Action, animate, grip_axes
@@ -46,6 +47,12 @@ class RehearsalTests(unittest.TestCase):
                 np.testing.assert_array_equal(original.pose.world, before)
         with self.assertRaises(ValueError):
             player(animate(Action(), 1, king=True), True)
+
+    def test_index_and_flag_share_the_same_bind_skeleton(self):
+        for i in range(2):
+            self.assertIs(fitting(i)[1], fitting(bool(i))[1])
+            k = player(strike(1.42, bool(i)), i)
+            self.assertTrue(len(hair(k, 1.42).faces))
 
     def test_same_motion_two_different_performers(self):
         a, b = (fitting(who) for who in (False, True))
@@ -115,14 +122,17 @@ class RehearsalTests(unittest.TestCase):
         self.assertLess(left.expression.blink_left, 0.02)
         self.assertGreater(right.expression.mouth.opening, left.expression.mouth.opening + 0.15)
 
-    def test_drawn_sword_clears_the_other_shield_and_the_face(self):
+    def test_foil_clears_the_other_shield_and_the_face(self):
         for t in (0, 0.361, 0.927, 1.113, 2.53, 3.341, 3.81, 4, 4.21, 4.289, 4.421, 4.643, 4.75):
             knights = study.cast(t)
             for i, k in enumerate(knights):
-                sword = study.STATIONS[i] @ k.actor.weapon
-                blade = np.array([point(sword, (0, 0, z)) for z in np.linspace(-0.165, 0.713, 17)])
+                weapon = study.STATIONS[i] @ k.actor.weapon
+                blade = foil(k.second).moved(weapon).vertices[:, :3]
+                tip = point(weapon, TIP)
+                self.assertGreater(tip[2], 0.416)
                 shield = study.STATIONS[1 - i] @ knights[1 - i].actor.shield
-                boss = point(shield, (0, -0.077, 0))
+                v = buckler().vertices
+                boss = point(shield, v[v[:, 1].argmin(), :3])
                 self.assertGreater(np.linalg.norm(blade - boss, axis=1).min(), 0.39)
                 partner = study.world(1 - i, knights[1 - i].eyes)
                 self.assertGreater(np.linalg.norm(blade - partner, axis=1).min(), 0.8)

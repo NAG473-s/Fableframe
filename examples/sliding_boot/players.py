@@ -40,8 +40,13 @@ class Knight:
         return (self.pose.point("eye.R") + self.pose.point("eye.L")) * 0.5
 
 
-@lru_cache
 def fitting(second):
+    """Integer indices and team flags must share a single bind skeleton."""
+    return _fitting(bool(second))
+
+
+@lru_cache(maxsize=2)
+def _fitting(second):
     """Reuse the original armour. Spread the extra height over both legs and the spine."""
     r = 0.144 if second else 0.137
     hip = 0.895 if second else 0.844
@@ -415,7 +420,11 @@ def clothes(second):
     return belt, armor, scarf, tuple(layer.refit(skeleton) for layer in skins)
 
 
-def suit(knight):
+def suit(knight, *, blade=None, guard=None):
+    if blade is None:
+        blade = sword().place(scale=(0.919, 0.937, 0.826))
+    if guard is None:
+        guard = shield().place(scale=0.741)
     actor = knight.actor
     p, second = knight.pose, knight.second
     belt, armor, scarf, layers = clothes(second)
@@ -424,7 +433,7 @@ def suit(knight):
         armor.moved(p.deform_matrix("chest")),
         scarf.moved(p.deform_matrix("T2")),
         *(layer.deform(p) for layer in layers),
-        shield().place(scale=0.741).moved(actor.shield),
+        guard.moved(actor.shield),
     ]
     boots = []
     for side, sign in SIDES:
@@ -443,10 +452,10 @@ def suit(knight):
         [
             enamel(merge(parts), second),
             *boots,
-            sword().place(scale=(0.919, 0.937, 0.826)).moved(actor.weapon),
+            blade.moved(actor.weapon),
         ]
     )
 
 
-def model(knight, t):
-    return merge([suit(knight), hair(knight, t), portrait(knight)])
+def model(knight, t, *, blade=None, guard=None):
+    return merge([suit(knight, blade=blade, guard=guard), hair(knight, t), portrait(knight)])

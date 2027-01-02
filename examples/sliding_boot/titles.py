@@ -146,14 +146,14 @@ def depth(top):
     return grad.resize((W, H))
 
 
-def overlay(t):
+def overlay(t, *, split_reaction=False):
     layer = Image.new("RGBA", (W, H))
     draw = ImageDraw.Draw(layer)
     if t < INTRO:
         rise = round(7 * ease(t, 0.25, 0.48) - 9 * ease(t, 0.57, 0.98))
         label(layer, (519, 1421 + rise), "SPOT THE", 79, WARM, 8)
         label(layer, (519, 1544 + rise), "BUG!", round(133 * punch(t, 0.491)), YELLOW, 11)
-    elif t < FIRST:
+    elif t < FIRST or (split_reaction and t >= OUT):
         if t >= EYES:
             for i, y in enumerate((182, 1105)):
                 badge(layer, bool(i), y, 0.872)
@@ -163,7 +163,7 @@ def overlay(t):
         for i, y in enumerate((175, 1101)):
             scale = 1.148 * punch(t, FREEZE) if i and t >= FREEZE else 1
             badge(layer, bool(i), y, scale)
-    if EYES <= t < FIRST or BOTH <= t < HINT or SLOW <= t < OUT:
+    if EYES <= t < FIRST or BOTH <= t < HINT or SLOW <= t < OUT or (split_reaction and t >= OUT):
         draw.rectangle((0, 950, W, 970), INK)
         draw.rectangle((0, 957, W, 962), GOLD)
     if SLOW <= t < 20.417:
@@ -186,9 +186,11 @@ def overlay(t):
 
 
 @thread_safe
-def composite(frame, t):
+def composite(frame, t, *, split_reaction=False):
     frame = film_finish(frame)
-    art = Image.alpha_composite(depth(t < FIRST or HINT <= t < SLOW), overlay(t))
+    art = Image.alpha_composite(
+        depth(t < FIRST or HINT <= t < SLOW), overlay(t, split_reaction=split_reaction)
+    )
     if frame.size != (W, H):
         art = art.resize(frame.size, Image.Resampling.LANCZOS)
     frame.paste(art, (0, 0), art.getchannel("A"))

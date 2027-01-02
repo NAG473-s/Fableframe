@@ -80,7 +80,7 @@ into a grin. A second later they are back on guard. The original film and
 its performance stay available under `examples.sliding_boot`.
 
 The [new fittings](examples/sliding_boot/players.py) keep the two knights'
-colours and equipment. Brin has a tapered jaw, a longer bridge and chestnut
+colours and armour. Brin has a tapered jaw, a longer bridge and chestnut
 waves. Tavi is taller and has a wider jaw, a different eye shape and short
 coils tucked beneath the helmet. They share Mira's lid and lip construction.
 The two faces use different rest shapes and freckle patterns. Each follows
@@ -91,12 +91,29 @@ breathing, lip closures and laughs.
 uv run --frozen python -m fableframe examples.sliding_boot.rehearsal renders/rehearsal.mp4 --size 360x640 --draft --jobs 4
 ```
 
-To use an existing sword drill, call `players.player(motion.strike(t, second),
-second)` followed by `players.model(knight, t)`. Use the same `second` flag
-for both calls that choose a player. The feet and hilt orientation transfer
-to the new skeleton. Recheck the camera and sword tip for each new build.
-The two taller rigs have different reaches. Keep the matching original rigs
-for the side-by-side timing puzzle.
+### A second performance of The Sliding Boot
+
+[Rematch](examples/sliding_boot/rematch.py) runs for the same 612 frames
+as the original. The taller knights exchange a look before the drill.
+In the last 57 frames, two close-ups show Brin trying to keep a straight
+face as Tavi looks down at the boot and slowly joins in.
+
+The same [drill](examples/sliding_boot/motion.py) sets the foot targets.
+The red boot slides 15 cm and the blue boot stays on the mark. Both
+performers use the same camera and clock for each replay. The boot inserts,
+chalk, freeze frame, voice track and subtitles come from the original take.
+
+A straight sword forced the wrist to bend as the arm extended. Each
+[practice foil](examples/sliding_boot/fencing.py) has a grip angled
+away from the blade. The guard follows the knuckles and the shield has a
+two-point strap to clear the glove. To reuse a lunge, call
+`k = rematch.drill(t, second)` with a time from zero to three seconds and
+pass the result to `fencing.fencer(k, t)`. Use `second=False` for Brin
+and `second=True` for Tavi.
+
+```bash
+uv run --frozen python -m fableframe examples.sliding_boot.rematch renders/rematch.mp4 --size 360x640 --draft --jobs 4
+```
 
 ## The Bridge Upgrade
 

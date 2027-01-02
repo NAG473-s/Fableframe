@@ -13,7 +13,8 @@ from fableframe.finish import film_finish, thread_safe
 from fableframe.geometry import transform
 
 from . import SOURCES as TOURNAMENT
-from .players import model, player
+from .fencing import equip, fencer
+from .players import player
 from .scene import cam, sun
 from .yard import yard
 
@@ -26,7 +27,7 @@ EDIT = Timeline(
     Shot("Back to practice", 1.0, 3.75),
 )
 CUTS, DURATION = EDIT.cuts, EDIT.duration
-SOURCES = ("players.py", "../firefly/portrait.py", *TOURNAMENT)
+SOURCES = ("players.py", "fencing.py", "../sparring/grip.py", "../firefly/portrait.py", *TOURNAMENT)
 STATIONS = (
     transform((-0.758, 0.071, 0), rot=(0, 0, 34)),
     transform((0.758, -0.071, 0), rot=(0, 0, -34)),
@@ -84,16 +85,16 @@ def performance(t, second):
         ),
         face=(pitch - 6.75 * laugh + 12.6 * jolt, roll + 4.71 * jolt, turn),
         right=(
-            -0.34 + side * 0.035 * lean,
-            -0.25 - 0.146 * anticipate,
+            -0.34 + side * 0.035 * lean + 0.054 * second,
+            -0.25 - 0.146 * anticipate - 0.019 * second,
             0.706 + 0.046 * breath + 0.184 * anticipate,
             113.0 - 35 * anticipate - 4 * breath,
             -7 + 7.0 * lean,
             41 if second else -21,
         ),
         left=(
-            0.319,
-            -0.231 - 0.102 * anticipate,
+            0.319 if second else 0.264,
+            -0.231 - 0.102 * anticipate + 0.019 * (1 - second),
             0.774 + 0.019 * breath - 0.063 * lean + 0.112 * anticipate,
             -1 - 8 * lean,
             2.127 * breath,
@@ -187,7 +188,7 @@ def performance(t, second):
         squint=tighten,
         flare=0.135 + 0.113 * breath + 0.341 * laugh + 0.26 * anticipate,
     )
-    return player(animate(a, t), second, expression=expression)
+    return equip(player(animate(a, t), second, expression=expression), t)
 
 
 def world(i, point):
@@ -254,7 +255,7 @@ def scene(t):
     knights = cast(t)
     camera = camera_at(t, knights)
     lights = courtyard_lights(knights)
-    parts = [*yard(t), *(model(a, t).moved(STATIONS[i]) for i, a in enumerate(knights))]
+    parts = [*yard(t), *(fencer(a, t).moved(STATIONS[i]) for i, a in enumerate(knights))]
     return merge(parts), camera, lights
 
 

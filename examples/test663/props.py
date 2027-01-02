@@ -184,12 +184,9 @@ def sword():
 
 
 @lru_cache
-def shield():
-    # The shield is built in defensive position, slightly ahead of the knuckles.
-    parts = [
-        barrel([(-0.094, 0.019), (0.094, 0.019)], LEATHER, M.LEATHER, 18),
-        barrel([(-0.095, 0.019), (0.0, 0.019)], BRONZE).place(rot=(-90, 0, 0)),
-    ]
+def shield(*, clearance=0):
+    """Leave extra room for a fencer's glove with a two-point hand strap."""
+    parts = [barrel([(-0.094, 0.019), (0.094, 0.019)], LEATHER, M.LEATHER, 18)]
     face = [
         barrel(
             [
@@ -245,14 +242,22 @@ def shield():
                     n=6,
                 )
             )
-    parts.extend(
-        [
-            merge(face).place((0, -0.059, 0), rot=(90, 0, 0)),
-            sunburst((0, -0.123, 0), 0.211),
-            brooch((0, -0.137, 0), 0.063),
-        ]
-    )
-    return merge(parts)
+    disc = [
+        merge(face).place((0, -0.059, 0), rot=(90, 0, 0)),
+        sunburst((0, -0.123, 0), 0.211),
+        brooch((0, -0.137, 0), 0.063),
+    ]
+    if clearance:
+        for side in (-1, 1):
+            parts.append(
+                barrel([(0, 0.017), (0.057 + clearance, 0.023)], BRONZE).place(
+                    (0, 0, side * 0.089), rot=(90, 0, 0)
+                )
+            )
+        disc = [chunk.place((0, -clearance, 0)) for chunk in disc]
+    else:
+        parts.append(barrel([(-0.095, 0.019), (0.0, 0.019)], BRONZE).place(rot=(-90, 0, 0)))
+    return merge([*parts, *disc])
 
 
 @lru_cache
