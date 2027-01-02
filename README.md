@@ -246,6 +246,7 @@ left pixel. These functions also accept arrays of points.
 The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend it to 194 joints for Brin and 199 for King Mallow. Each actor has a spine, arm and leg twist controls, articulated hands and feet, facial controls and secondary motion for hair and costume pieces.
 
 - Start with `human_skeleton(height=1.8).pose()`. Turn a joint with `turn` or solve a two-bone chain with `reach`. The [pose study](examples/pose_study.py) demonstrates planted feet, wrist tracking and a visible skeleton.
+- Use `weight=0.0` through `1.0` on `reach` and `orient` to transition from a walk or a keyed pose. The two joints turn along their shortest local arcs. Bone lengths stay constant. The endpoint follows a curved path and reaches a feasible goal at full weight. Sample the starting pose afresh each frame for deterministic previews.
 - Bind vertices to weighted joints with `skeleton.skin(mesh, weights)`, then call `deform(pose)`. Attach rigid equipment to `pose.matrix(joint)`.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
 

@@ -8,7 +8,7 @@ space. Solvers accept world-space goals.
 """
 
 from dataclasses import dataclass
-from math import sqrt
+from math import atan2, cos, isfinite, sin, sqrt
 
 import numpy as np
 
@@ -42,6 +42,35 @@ def align(source, destination):
     x, y, z = np.cross(a, b)
     cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
     return np.eye(3) + cross + (cross @ cross) / (1 + c)
+
+
+def _blend_rotation(start, end, weight):
+    """Travel a fraction of the shortest arc between two local frames."""
+    # The antisymmetric part is proportional to the rotation axis times sin(theta).
+    delta = end @ start.T
+    skew = delta - delta.T
+    axis = 0.5 * np.array([skew[2, 1], skew[0, 2], skew[1, 0]])
+    sine = np.linalg.norm(axis)
+    cosine = 0.5 * (np.trace(delta) - 1)
+    if cosine < -0.99999:
+        # Near a half turn use the symmetric part, which still determines the
+        # axis up to sign. Resolve an exact tie by its largest component.
+        outer = 0.5 * (delta + delta.T) - cosine * np.eye(3)
+        stable = unit(outer[np.argmax(np.diag(outer))])
+        axis = -stable if sine > 1e-12 and stable @ axis < 0 else stable
+    elif sine < 1e-12:
+        return start
+    else:
+        axis /= sine
+    angle = weight * atan2(sine, cosine)
+    x, y, z = axis
+    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    return (np.eye(3) + sin(angle) * cross + (1 - cos(angle)) * (cross @ cross)) @ start
+
+
+def _check_weight(weight):
+    if not isfinite(weight) or not 0 <= weight <= 1:
+        raise ValueError("Joint weight must be between zero and one")
 
 
 @dataclass(frozen=True)
@@ -138,23 +167,34 @@ class Pose:
         self._update(0)
         return self
 
-    def orient(self, joint, axes):
-        """Set the orientation of a joint in world space."""
+    def orient(self, joint, axes, *, weight=1):
+        """Rotate a joint towards world axes along the shortest arc."""
+        _check_weight(weight)
         i = self.skeleton.index[joint]
         p = self.skeleton.parents[i]
         axes = np.asarray(axes, float)
         if axes.shape != (3, 3) or not np.isfinite(axes).all():
             raise ValueError("Expected three finite world axes")
-        self.local[i, :3, :3] = self.world[p, :3, :3].T @ axes if p >= 0 else axes
+        if weight == 0:
+            return self
+        local = self.world[p, :3, :3].T @ axes if p >= 0 else axes
+        if weight < 1:
+            if np.linalg.det(axes) <= 0 or np.max(abs(axes.T @ axes - np.eye(3))) > 1e-5:
+                raise ValueError("Blending requires a proper rotation")
+            local = _blend_rotation(self.local[i, :3, :3], local, weight)
+        self.local[i, :3, :3] = local
         self._update(i)
         return self
 
-    def reach(self, start, middle, end, target, pole):
+    def reach(self, start, middle, end, target, pole, *, weight=1):
         """Aim a limb at a target, bending toward a pole. Return the attained endpoint.
 
         For an unreachable goal the nearest feasible point is used, never a
         stretched limb. A pole on the aim axis gets a stable perpendicular.
+        Partial weight blends both local rotations from the current pose.
+        The hand follows an arc and reaches the solved point at full weight.
         """
+        _check_weight(weight)
         sk = self.skeleton
         a, b, c = (sk.index[j] for j in (start, middle, end))
         if sk.parents[c] != b or sk.parents[b] != a:
@@ -162,11 +202,16 @@ class Pose:
         l1, l2 = np.linalg.norm(sk.offset[[b, c]], axis=1)
         if min(l1, l2) < 1e-7:
             raise ValueError("IK bones must have positive lengths")
+        if weight == 0:
+            return self.point(end)
+        target, pole = np.asarray(target, float), np.asarray(pole, float)
+        if target.shape != (3,) or pole.shape != (3,) or not np.isfinite((target, pole)).all():
+            raise ValueError("The goal and pole must be finite world positions")
         origin = self.world[a, :3, 3].copy()
-        delta = np.asarray(target) - origin
+        delta = target - origin
         length = np.linalg.norm(delta)
         direction = unit(delta) if length > 1e-8 else unit(self.point(middle) - origin)
-        bend = np.asarray(pole) - origin
+        bend = pole - origin
         bend -= direction * (direction @ bend)
         if bend @ bend < 1e-10:
             fallback = np.eye(3)[np.argmin(abs(direction))]
@@ -180,8 +225,12 @@ class Pose:
         base = np.eye(3) if parent < 0 else self.world[parent, :3, :3]
         upper = align(base @ sk.offset[b], elbow) @ base
         lower = align(upper @ sk.offset[c], direction * d - elbow) @ upper
-        self.local[a, :3, :3] = base.T @ upper
-        self.local[b, :3, :3] = upper.T @ lower
+        first, second = base.T @ upper, upper.T @ lower
+        if weight < 1:
+            first = _blend_rotation(self.local[a, :3, :3], first, weight)
+            second = _blend_rotation(self.local[b, :3, :3], second, weight)
+        self.local[a, :3, :3] = first
+        self.local[b, :3, :3] = second
         self._update(a)
         return self.point(end)
 

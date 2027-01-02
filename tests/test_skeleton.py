@@ -109,3 +109,61 @@ class SkeletonTests(unittest.TestCase):
         np.testing.assert_allclose(result.vertices[:, :3], expected, atol=1e-6)
         np.testing.assert_array_equal(mesh.vertices, vertices)
         np.testing.assert_array_equal(result.vertices[:, 6:], vertices[:, 6:])
+
+    def test_blending_reach_preserves_lengths_and_hits_goal_at_full_weight(self):
+        names = ("shoulder.L", "elbow.L", "wrist.L")
+        lengths = [np.linalg.norm(self.body.offset[self.body.index[name]]) for name in names[1:]]
+        previous = None
+        for weight in np.linspace(0, 1, 21):
+            p = self.body.pose((1, 0, 0), (0, 0, 26))
+            p.turn("shoulder.L", (-44, -15, 5)).turn("elbow.L", (-20, 0, 0))
+            before = p.world.copy()
+            target = np.add(p.point(names[0]), (0.17, -0.29, -0.18))
+            pole = np.add(p.point(names[0]), (0.14, 0.1, -0.33))
+            actual = p.reach(*names, target, pole, weight=weight)
+            points = np.array([p.point(name) for name in names])
+            np.testing.assert_allclose(
+                np.linalg.norm(np.diff(points, axis=0), axis=1), lengths, atol=2e-6
+            )
+            np.testing.assert_array_equal(actual, points[2])
+            if previous is None:
+                np.testing.assert_array_equal(p.world, before)
+            else:
+                self.assertLess(float(np.max(np.linalg.norm(points - previous, axis=1))), 0.06)
+            previous = points
+        np.testing.assert_allclose(actual, target, atol=2e-6)
+
+    def test_partial_orientation_uses_short_arc_including_half_turn(self):
+        for start, target, expected in (
+            (170, -170, 180),
+            (0, 180, 90),
+            (0, -179.999, -89.9995),
+            (21, 21, 21),
+        ):
+            p = self.body.pose().turn("wrist.R", (0, 0, start))
+            p.orient("wrist.R", transform(rot=(0, 0, target))[:3, :3], weight=0.5)
+            axes = p.matrix("wrist.R")[:3, :3]
+            np.testing.assert_allclose(axes, transform(rot=(0, 0, expected))[:3, :3], atol=1e-6)
+            np.testing.assert_allclose(np.linalg.det(axes), 1, atol=1e-6)
+        for axis in (np.array((1.0, 2.0, -3.0)), np.array((0.0, -2.0, 1.0))):
+            end = 2 * np.outer(axis, axis) / (axis @ axis) - np.eye(3)
+            p = self.body.pose().orient("wrist.R", end, weight=0.5)
+            half = p.matrix("wrist.R")[:3, :3]
+            np.testing.assert_allclose(half @ half, end, atol=1e-6)
+            np.testing.assert_allclose(half @ axis, axis, atol=1e-6)
+
+    def test_invalid_blends_leave_the_pose_intact(self):
+        p = self.body.pose()
+        saved = p.world.copy()
+        for w in (-1, 1.1, np.nan, np.inf):
+            with self.assertRaises(ValueError):
+                p.orient("wrist.R", np.eye(3), weight=w)
+            with self.assertRaises(ValueError):
+                p.reach("hip.L", "knee.L", "ankle.L", (0, 0, 0), (0, 1, 1), weight=w)
+        for bad in ((0, np.inf, 0), (1, 2), 1.2):
+            with self.assertRaises(ValueError):
+                p.reach("hip.L", "knee.L", "ankle.L", bad, (0, 1, 1))
+        for bad in (np.eye(3) * 2, np.diag([1, 1, -1])):
+            with self.assertRaises(ValueError):
+                p.orient("wrist.R", bad, weight=0.5)
+        np.testing.assert_array_equal(p.world, saved)
