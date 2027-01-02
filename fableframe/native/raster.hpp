@@ -450,14 +450,25 @@ struct Shadow : Buffer {
     }
 };
 
-inline float occlusion(const Buffer &g, int x, int y, float z, V rel, V normal, const Pattern &rotation,
-                       int count) {
+template <int count>
+inline float occlusion(const Buffer &g, int x, int y, float z, V rel, V normal,
+                       const Pattern &rotation) {
+    // Tap radii are fixed for the three quality and distance tiers. Keep
+    // the original floating-point order, including the division before squaring.
+    static constexpr auto fractions = []() {
+        std::array<float, count> r{};
+        for (int k = 0; k < count; ++k) {
+            float unitRadius = (k + .5f) / count;
+            r[k] = unitRadius * unitRadius;
+        }
+        return r;
+    }();
     auto &view = g.view;
     float radius = std::min(view.focal * .23f / z, .15f * view.h);
     float sum = 0;
     for (int k = 0; k < count; ++k) {
         V d = rotation[k];
-        float r = 1.5f + radius * sq((k + .5f) / count);
+        float r = 1.5f + radius * fractions[k];
         int sx = int(x + .5f + d.x * r), sy = int(y + .5f + d.y * r);
         if (unsigned(sx) >= unsigned(view.w) || unsigned(sy) >= unsigned(view.h))
             continue;

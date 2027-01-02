@@ -168,7 +168,9 @@ struct Lighting {
         bool near = z < s.focus + 1.61f;
         const auto &rotation = patterns[phaseIndex(x, y, s)];
         int taps = s.quality ? (near ? 25 : 10) : 7;
-        float ao = occlusion(camera, x, y, z, rel, n, rotation, s.quality ? (near ? 24 : 12) : 9);
+        float ao = !s.quality ? occlusion<9>(camera, x, y, z, rel, n, rotation)
+                   : near       ? occlusion<24>(camera, x, y, z, rel, n, rotation)
+                                : occlusion<12>(camera, x, y, z, rel, n, rotation);
         V indirect = gi.diffuse(x, y, z, n, ao);
         float nl = dot(n, s.key), ns = dot(n, s.sun), nv = sat(dot(n, eyeDir));
         float key = nl > -.39f || leaf ? keyMap.visibility(p, n, rotation, taps) : 0;

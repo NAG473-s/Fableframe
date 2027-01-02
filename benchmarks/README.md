@@ -366,3 +366,25 @@ milliseconds on the four-CPU Linux host above, with one OpenBLAS thread.
 These measurements cover building geometry only. The batch still expands
 every triangle. Cache static sets and use batching for foliage, crowds or
 props that need to move independently.
+
+### Ambient occlusion tap spacing
+
+The screen-space contact filter stores its 9, 12 and 24 squared sample
+fractions at compile time. The radius still follows the surface distance.
+A comparison against `b464258` alternated the two native renderers on a
+single pinned CPU, using the same mesh, camera, lights and jitter
+(0.15, −0.3) for each pair. The timings cover rendering into a linear
+float buffer. They exclude scene construction, shutter integration and
+video export.
+
+| Mode | Pairs | Original total | With table | Median time ratio |
+| --- | ---: | ---: | ---: | ---: |
+| 1080 × 1920, 12 indirect rays | 48 | 167.172 s | 161.268 s | 0.971 |
+| 540 × 960 draft, no indirect rays | 48 | 32.334 s | 31.891 s | 1.011 |
+| 540 × 960 portable, 12 indirect rays | 24 | 68.067 s | 65.990 s | 1.001 |
+
+All 120 pairs matched exactly. The full-size run was faster in 37 of 48
+pairs. The other modes showed no consistent timing advantage. The samples
+use story times in seconds from The Bridge Upgrade (2.4, 19.4, 12.5, 21.5,
+4.0), Test 663 (6.37, 3.35, 21.88), The Sliding Boot (13.3) and The Firefly
+(0.86, 5.2, 4.353). Stacked views use the first pane at half height.
