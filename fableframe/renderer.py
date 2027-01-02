@@ -36,6 +36,11 @@ class _Settings(Structure):
 
 @lru_cache(maxsize=1)
 def _load():
+    # A packaged worker has no compiler or writable application directory.
+    # Only use a library bundled alongside this trusted Python package.
+    bundled = NATIVE / "renderer.so"
+    if bundled.is_file():
+        return _bind(bundled)
     compiler = os.environ.get("CXX", "g++")
     flags = [
         "-std=c++17",
@@ -75,6 +80,10 @@ def _load():
             out = Path(tmp) / lib.name
             subprocess.run([compiler, *flags, str(sources[0]), "-o", str(out)], check=True)
             out.replace(lib)
+    return _bind(lib)
+
+
+def _bind(lib):
     compiled = CDLL(str(lib))
     fn = compiled.render_frame
     fn.argtypes = [POINTER(_Settings), c_void_p, c_int, c_void_p, c_int, c_void_p]

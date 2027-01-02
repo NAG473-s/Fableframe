@@ -318,6 +318,61 @@ different render. The final pass applies graphics in edit order and adds the
 soundtrack once. Compare several complete exposures before combining renders.
 Even two x86-64 hosts can produce [small differences in individual pixels](benchmarks/README.md#finishing-test-663-across-two-hosts).
 
+### Prepare frames on AWS Lambda
+
+The [optional worker](fableframe/lambda_frames) targets synchronous Python 3.12
+Event Functions on Linux x86-64 in Stockholm. A request selects a single frame
+in the packaged take. The function returns an RGB PNG directly. Graphics,
+audio and final encoding stay on the local machine. Planning uses no AWS API.
+
+```sh
+# Local only. Check which frames in the first second are missing.
+uv run --frozen python -m fableframe.lambda_frames examples.pose_study --frames 0 24
+```
+
+On an x86-64 Linux checkout with Git, uv and g++, add `--package renders/worker.zip`
+to prepare a private ZIP without deploying it. The packager reads the pinned
+Python 3.12 wheels, compiles the AVX2 renderer and PNG encoder without OpenMP,
+and includes the selected production's tracked Python sources and dependencies.
+Keep the ZIP private. Check [production rights](LICENSING.md) and review all
+included source before uploading. The example above uses only the engine study.
+An event cannot supply Python code, a scene name to import or a destination.
+
+**A live run may incur charges.** Check [Lambda pricing](https://aws.amazon.com/lambda/pricing/),
+the project's shared free tier and current outbound transfer rates before use.
+The command below creates temporary resources. It needs a named, authenticated
+profile with Lambda, IAM role creation and passing, cleanup, Free Tier read
+and IAM Access Analyzer validation permissions. The worker itself has no attached
+policies, public endpoint, triggers, provisioned capacity or bucket. It uses
+2,048 MB of RAM and the included 512 MB of temporary storage.
+
+```sh
+# Live example. Replace the profile name. Reserve at most 5 US cents in this local journal.
+uv run --frozen --with 'boto3[crt]>=1.42' python -m fableframe.lambda_frames examples.pose_study \
+    --frames 0 24 --limit 4 --jobs 3 --run --profile YOUR_PROFILE \
+    --ledger renders/study.cost --cents 5
+
+# Reuse successful responses. Fill gaps and finish the edit locally.
+uv run --frozen python -m fableframe examples.pose_study renders/study.mov --frames 0 24
+```
+
+Reuse the same local ledger for every batch under one allowance, even after
+changing render settings. The dispatcher reserves a full invocation before
+sending it. After a response, it uses billed milliseconds from the Lambda
+report and the encoded response size, including a transport margin. A lost
+response or missing report consumes the reservation. Automatic invocation
+retries are disabled. The first call runs alone. An oversized PNG stays on
+the local work list. Completed responses enter the normal cache only after
+checking the take, frame, filename, digest, size, mode and PNG stream.
+
+The [cost model](fableframe/lambda_frames/dispatch.py) uses conservative
+December 2026 Stockholm prices without free allowances or credits. This is
+a local estimate before tax. AWS rates can change and this journal cannot
+limit other activity or cap an AWS invoice. Keep a margin. The launcher
+deletes the function and role and checks for their absence on normal exit
+and handled failures. If the machine loses power or connectivity, verify
+cleanup of the exact temporary name printed before launch.
+
 ## Movie export
 
 The [native RGB encoder](fableframe/media/master.cpp) implements adaptive PNG prediction, LZ77 matching, canonical Huffman codes and checksums. The same encoder writes the renderer’s RGB plate cache. Every MOV frame is independently decodable, with 8 bits per RGB channel and no chroma subsampling. The audio track carries uncompressed stereo PCM. This path has no external video or audio codec dependency. It preserves the final composited RGB pixels and the prepared PCM samples. Expect large files.

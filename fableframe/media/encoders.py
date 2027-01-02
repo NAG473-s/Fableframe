@@ -19,6 +19,8 @@ PRIMING = 1600
 
 @lru_cache(maxsize=2)
 def native(name):
+    if name == "master" and (ROOT / "master.so").is_file():
+        return _bind(name, ROOT / "master.so")
     source = ROOT / (name + ".cpp")
     flags = ["-std=c++17", "-fPIC", "-shared", "-O3", "-fopenmp"]
     libs = []
@@ -49,6 +51,10 @@ def native(name):
                     f"The {name} writer needs a C++17 compiler with OpenMP{hint}"
                 ) from err
             lib.replace(out)
+    return _bind(name, out)
+
+
+def _bind(name, out):
     lib = c.CDLL(str(out))
     if name == "master":
         lib.pack_rgb.argtypes = [c.c_char_p, c.c_int, c.c_int, c.POINTER(c.c_size_t)]

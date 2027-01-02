@@ -48,7 +48,7 @@ def _paths(production, group):
     return [production.path(production.take.at(i)) for i in group]
 
 
-def _verify(data, size):
+def verify_plate(data, size):
     try:
         with Image.open(BytesIO(data), formats=["PNG"]) as image:
             if image.mode != "RGB" or image.size != size:
@@ -87,7 +87,7 @@ def write_part(production, destination, number, count, jobs=1):
             checks = {}
             for plate in plates:
                 data = plate.read_bytes()
-                _verify(data, production.take.size)
+                verify_plate(data, production.take.size)
                 checks[plate.name] = sha256(data).hexdigest()
                 # ZIP_STORED keeps the native PNG data. A fresh ZipInfo has
                 # a fixed timestamp and no local directory or user metadata.
@@ -133,7 +133,7 @@ def _receive(production, archive, groups, seen, staged):
         raw = _read(archive, target.name, 65536 + 9 * width * height)
         if sha256(raw).hexdigest() != checks[target.name]:
             raise ValueError(f"Plate checksum mismatch for {target.name}")
-        _verify(raw, production.take.size)
+        verify_plate(raw, production.take.size)
         if target.is_file():
             if target.read_bytes() != raw:
                 raise ValueError(f"Conflicting local plate {target.name}. Choose a fresh --cache.")
