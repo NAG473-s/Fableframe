@@ -128,6 +128,7 @@ class Take:
         files = [
             ROOT / f
             for f in (
+                "acting.py",
                 "animation.py",
                 "camera.py",
                 "edit.py",

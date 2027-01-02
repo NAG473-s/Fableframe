@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Facial look-at, lip closures, shape topology and skinning invariants."""
+
+import unittest
+from dataclasses import astuple
+
+import numpy as np
+
+from fableframe import BlendShapes, Expression, Mouth, VisemeTrack, human_skeleton
+from fableframe.acting import VISEMES
+from fableframe.geometry import ball, surface
+
+
+class Acting(unittest.TestCase):
+    def setUp(self):
+        self.body = human_skeleton()
+
+    def test_binocular_convergence_on_moving_head(self):
+        p = self.body.pose((1, 0, 0.1), (0, 0, 37)).turn("head", (-12, 14, -20))
+        target = p.point("head", (0.03, -0.5, 0.08))
+        before = p.point("head")
+        face = Expression(smile=0.76, brows=0.4, asymmetry=0.23, blink_left=0.91)
+        self.assertIs(face.apply(p, target), p)
+        for side in ("R", "L"):
+            vector = target - p.point("eye." + side)
+            axis = -p.matrix("eye." + side)[:3, 1]
+            np.testing.assert_allclose(axis, vector / np.linalg.norm(vector), atol=1e-6)
+        np.testing.assert_array_equal(before, p.point("head"))
+        self.assertFalse(np.allclose(p.matrix("lidTop.R")[:3, :3], p.matrix("lidTop.L")[:3, :3]))
+        original = p.world.copy()
+        face.apply(p, target)
+        np.testing.assert_array_equal(p.world, original)
+
+    def test_peripheral_and_invalid_goals(self):
+        pose = self.body.pose()
+        for target in [(0, 21, 0), (12, 0, 1), (-5, -1, 8)]:
+            Expression().apply(pose, target)
+            axis = -pose.matrix("eye.L")[:3, 1]
+            self.assertGreater(-axis[1], 0.7)
+            self.assertLessEqual(abs(axis[2]), 0.455)
+        for point in (pose.point("eye.R"), (0, 0), (0, np.nan, 0)):
+            with self.assertRaises(ValueError):
+                Expression().apply(pose, point)
+        with self.assertRaises(ValueError):
+            Expression(blink_left=1.2)
+        with self.assertRaises(ValueError):
+            Expression(smile=-1.2)
+
+    def test_speech_envelope_and_seal(self):
+        take = VisemeTrack(
+            (0, "rest"), (0.1, "AA"), (0.23, "MBP"), (0.26, "MBP"), (0.31, "OO"), (0.48, "rest")
+        )
+        self.assertEqual(take.at(-0.2), Mouth())
+        self.assertEqual(take.at(0.8), Mouth())
+        self.assertEqual(take.at(0.24), VISEMES["MBP"])
+        self.assertGreater(take.at(0.29).roundness, take.at(0.27).roundness)
+        for t in np.linspace(0, 0.5, 200):
+            self.assertTrue(all(0 <= v <= 1 for v in astuple(take.at(t))))
+        p = self.body.pose()
+        neutral = p.point("chin")
+        Expression(mouth=take.at(0.1)).apply(p)
+        self.assertLess(p.point("chin")[2], neutral[2])
+        Expression(mouth=take.at(0.24)).apply(p)
+        np.testing.assert_allclose(p.point("chin"), neutral)
+        special = Mouth(0.7, 0.2, 0.1)
+        self.assertEqual(VisemeTrack((0, special)).at(0.1), special)
+        for cues in [(), ((0, "invalid"),), ((0, "AA"), (0, "EE")), ((np.nan, "rest"),)]:
+            with self.assertRaises(ValueError):
+                VisemeTrack(*cues)
+
+    def test_shapes_are_sparse_independent_and_repeatable(self):
+        base = surface([[(-1, 0, 0), (1, 0, 0)], [(-1, 0, 1), (1, 0, 1)]], "888888")
+        shifted = base.place((0, -0.04, 0))
+        raised = base.place()
+        raised.vertices[0, 2] += 0.08
+        raised.vertices[0, 3:6] = [1, 0, 0]
+        shapes = BlendShapes(base, smile=raised, breath=shifted)
+        raised.vertices.fill(0)
+        np.testing.assert_array_equal(shapes.deform().vertices, base.vertices)
+        sample = shapes.deform(smile=0.5, breath=0.25)
+        np.testing.assert_allclose(sample.vertices[:, 1], -0.01)
+        np.testing.assert_allclose(sample.vertices[:, 2], [0.04, 0, 1, 1])
+        np.testing.assert_allclose(np.linalg.norm(sample.vertices[:, 3:6], axis=1), 1, atol=1e-6)
+        np.testing.assert_array_equal(sample.vertices[:, 6:], base.vertices[:, 6:])
+        other = shapes.deform(breath=0.25, smile=0.5)
+        np.testing.assert_array_equal(sample.vertices, other.vertices)
+        sample.faces.fill(0)
+        np.testing.assert_array_equal(shapes.deform().faces, base.faces)
+        with self.assertRaises(ValueError):
+            shapes.deform(frown=0.5)
+        with self.assertRaises(ValueError):
+            shapes.deform(smile=np.inf)
+        with self.assertRaises(ValueError):
+            BlendShapes(base, mismatch=ball((0, 0, 0), 0.1, "112233"))
+        other.faces = other.faces[::-1]
+        with self.assertRaises(ValueError):
+            BlendShapes(base, reversed=other)

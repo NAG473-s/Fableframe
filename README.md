@@ -272,6 +272,33 @@ independently, even in reverse. For each foot, `contact` is `"heel"`, `"flat"`,
 `"toe"` or `None` in the air. Use a distance curve to vary speed and pause
 during double support. Add upper-body acting after solving the walk.
 
+### Face acting and dialogue
+
+```python
+from fableframe import Expression, VisemeTrack
+from fableframe.animation import blink
+
+speech = VisemeTrack((0, "rest"), (0.12, "MBP"), (0.20, "EE"), (0.36, "rest"))
+
+
+def act(pose, t, target):
+    lids = blink(t, 0.42, 2.71)
+    face = Expression(smile=0.5, brows=0.3, blink_left=lids,
+                      blink_right=lids, mouth=speech.at(t))
+    return face.apply(pose, target)
+```
+
+[Expression](fableframe/acting.py) turns each eye toward a world-space
+target within a limited range. It also controls lids, brows, cheeks, jaw,
+tongue and lip joints. Set the head pose first. Each cue supplies the time
+of a mouth shape, in seconds. Use a named shape from `VISEMES` or a custom
+`Mouth`. Speech timing is supplied by the animator.
+
+For a sculpted expression, build `BlendShapes(neutral, smile=happy, blink=closed)`
+from meshes with identical topology and vertex order. Call
+`deform(smile=0.7, blink=0.2)` on that object. The new mesh interpolates
+positions and normals while keeping the neutral UVs, colours and materials.
+
 ## Rendering model
 
 The CPU renderer clips triangles at the near plane, interpolates attributes in perspective and tests each pixel against a depth buffer. Conservative 8 × 8 depth tiles let the rasterizer skip hidden surfaces. Two filtered shadow maps, screen-space occlusion, material shaders and optional local ray tracing light the scene. The ray hierarchy batches bounds and triangle tests where supported.
