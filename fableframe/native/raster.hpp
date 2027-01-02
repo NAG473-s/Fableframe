@@ -363,6 +363,22 @@ struct Shadow : Buffer {
         V q = view.project(view.toCamera(p), true);
         return (sample(int(q.x + .5f), int(q.y + .5f)) + .004f) >= q.z;
     }
+    // Depth from the illuminated side approximates the path through a thin
+    // feature. A distant blocker suppresses transmission. Interpolate the
+    // attenuation, not the depth, across silhouettes and shadow edges.
+    float transmission(V pos) const {
+        V q = view.project(view.toCamera(pos), true);
+        if (q.x < 0 || q.y < 0 || q.x >= view.w - 1 || q.y >= view.h - 1)
+            return 0;
+        int x = int(q.x), y = int(q.y);
+        float u = q.x - x, v = q.y - y;
+        auto pass = [&](int i, int j) {
+            float path = q.z - depth[j * view.w + i];
+            return path < -.002f || path > .065f ? 0.f : std::exp(-68.f * std::max(path, 0.f));
+        };
+        return (pass(x, y) * (1 - u) + pass(x + 1, y) * u) * (1 - v) +
+               (pass(x, y + 1) * (1 - u) + pass(x + 1, y + 1) * u) * v;
+    }
     float visibility(V pos, V normal, const Pattern &rotation, int taps) const {
         float nf = std::max(.14f, -dot(normal, view.forward));
         V q = view.project(view.toCamera(pos + normal * (.93f / view.focal)), true);

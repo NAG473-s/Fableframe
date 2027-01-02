@@ -85,6 +85,34 @@ def tint(x, z):
     return mix(base, rgb("b2503a"), 0.284 * bump(u, z, 0.15, -0.328, 0.043, 0.024))
 
 
+def complexion(x, z):
+    """Dry cheeks and a narrower highlight across the bridge of the nose."""
+    u = np.abs(x)
+    nose = bump(x, z, 0, -0.194, 0.123, 0.224)
+    bridge = bump(x, z, 0, 0.13, 0.204, 0.32)
+    brow = bump(u, z, 0.299, 0.178, 0.326, 0.116)
+    cheek = bump(u, z, 0.449, -0.203, 0.187, 0.081)
+    chin = bump(x, z, 0, -0.81, 0.248, 0.124)
+    oil = 0.231 * nose + 0.122 * bridge + 0.066 * brow + 0.123 * cheek + 0.125 * chin
+    rim = bump(u, z, 0.117, -0.308, 0.102, 0.078)
+    return np.stack((0.476 - oil, 0.11 * nose + 0.63 * rim), axis=-1)
+
+
+def pigment_noise(x, z, seed):
+    """Interpolate sparse pigment variation in the neutral, undeformed face."""
+    rng = np.random.default_rng(seed)
+    color = np.zeros_like(x)
+    for density, amount in ((11, 0.041), (32, 0.031), (87, 0.053)):
+        noise = rng.uniform(-1, 1, (3 * density, 3 * density))
+        u, v = (1 + x) * density, (1.1 + z) * density
+        i, j = u.astype(int), v.astype(int)
+        s, t = smooth(u - i), smooth(v - j)
+        hi = noise[j, i] * (1 - s) + noise[j, i + 1] * s
+        lo = noise[j + 1, i] * (1 - s) + noise[j + 1, i + 1] * s
+        color += amount * ((1 - t) * hi + t * lo)
+    return color
+
+
 def sculpt(smile=0, drop=0, *, freckles=763):
     # Place extra vertices only in the face chart.
     a = LONGITUDE[None]
@@ -110,7 +138,12 @@ def sculpt(smile=0, drop=0, *, freckles=763):
             shade += rng.uniform(0.14, 0.41) * bump(u, v, cx, cz, r, r * 0.86)
     color[patch] = mix(color[patch], rgb("81382c"), np.minimum(shade, 0.66))
     jaw = smooth((-z - 0.45) / 0.35) * smooth(np.cos(a) * 1.8)
-    return surface(xyz(x, y, z - 0.083 * drop * jaw), color, M.SKIN, closed=True)
+    uv = complexion(x, z)
+    grain = pigment_noise(x, z, freckles) * smooth(np.cos(a) * 2)
+    color *= 1 + np.array([0.49, 1.09, 1.21]) * grain[..., None]
+    uv[..., 0] += grain * 0.82
+    uv[..., 1] *= smooth(np.cos(a) * 2)
+    return surface(xyz(x, y, z - 0.083 * drop * jaw), color, M.COMPLEXION, uv=uv, closed=True)
 
 
 @lru_cache(maxsize=3)
@@ -206,8 +239,11 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     pigment = mix(dye, border, smooth(t / 0.79))
     pigment *= 1 - 0.279 * depth[..., None] - 0.105 * lower[..., None]
     wet = np.exp(-(((t - 0.14) / 0.071) ** 2)) * ~upper * ridge
-    pigment += np.array([0.153, 0.075, 0.062]) * wet[..., None]
-    lids = surface(xyz(rx, ry, rz), pigment, M.SKIN, closed=True)
+    pigment += np.array([0.043, 0.015, 0.012]) * wet[..., None]
+    uv = complexion(rx, rz)
+    uv[..., 0] = np.maximum(0.117, uv[..., 0] - 0.363 * wet)
+    uv[..., 1] += 0.495 * ridge * (1 - smooth(t))
+    lids = surface(xyz(rx, ry, rz), pigment, M.COMPLEXION, uv=uv, closed=True)
     # When fully closed the upper and lower margins share a tangent at
     # either corner. Use the adjacent row there to retain a valid normal.
     corners = np.array([0, (len(u) - 1) // 2, len(u) - 1])
@@ -337,9 +373,10 @@ def seam(rim, inner, dye, smile, opening):
     dx = depth_at(x + delta, z) - depth_at(x - delta, z)
     dz = depth_at(x, z + delta) - depth_at(x, z - delta)
     normals = normalize(xyz(dx, -2 * delta, dz))
-    patch = surface(xyz(x, y, z), color, M.SKIN, normals=normals, closed=True)
+    uv = mix(complexion(x, z), rim[:, 9:11], smooth((s - 0.57) / 0.43))
+    patch = surface(xyz(x, y, z), color, M.COMPLEXION, uv=uv, normals=normals, closed=True)
     end = patch.vertices[-len(rim) :]
-    end[:, :9] = rim[:, :9]
+    end[:] = rim
     return patch
 
 
@@ -354,7 +391,7 @@ def join_skin(roll, patch, v, t, start, corner):
     blend = smooth((t - start) / (1 - start))
     blend = 1 - (1 - blend) * smooth(np.abs(v) / corner)
     normals[:] = normalize(mix(-normals, rim[:, 3:6], blend))
-    roll.vertices[-n:, :9] = rim[:, :9]
+    roll.vertices[-n:] = rim
 
 
 def mouth(skin, expression):
@@ -405,9 +442,17 @@ def mouth(skin, expression):
     vermilion = np.where(upper[:, None], rgb("ae4940"), rgb("e57464"))
     pigment = mix(rgb("662136"), vermilion, smooth(t / 0.287))
     pigment = mix(pigment, border, smooth((t - 0.568) / 0.432))
-    shine = np.exp(-(((t - 0.42) / 0.15) ** 2 + ((u + 0.073) / 0.35) ** 2)) * (v < 0)
-    pigment += np.array([0.081, 0.043, 0.033]) * shine[..., None]
-    rolls = surface(xyz(xx, yy, zz), pigment, M.SKIN, closed=True)
+    # The wet edge travels with the lip roll. Its reflection follows the
+    # actual light sources. Vertical grooves soften near the corners.
+    moisture = (1 - smooth((t - 0.462) / 0.45)) * smooth(np.abs(v) / 0.61)
+    furrow = (0.5 + 0.5 * np.cos(u * 92 + np.sin(u * 61) + 2.45 * t)) ** 4
+    furrow *= moisture * smooth(t / 0.24)
+    yy += 0.00155 * furrow
+    pigment *= 1 - 0.061 * furrow[..., None]
+    uv = complexion(xx, zz)
+    uv[..., 0] += (np.where(upper, 0.291, 0.179) - uv[..., 0]) * moisture + 0.058 * furrow
+    uv[..., 1] += 0.45 * moisture
+    rolls = surface(xyz(xx, yy, zz), pigment, M.COMPLEXION, uv=uv, closed=True)
     cheeks = seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening)
     join_skin(rolls, cheeks, v, t, 0.64, 0.29)
     parts = [rolls, cheeks]
@@ -469,7 +514,13 @@ def details():
             )
         )
         parts.append(ball((side * 0.808, -0.115, -0.379), 0.032, "efb543", M.METAL, n=16))
-    return merge(parts)
+    mesh = merge(parts)
+    v = mesh.vertices
+    ears = v[:, 11] == M.SKIN
+    v[ears, 11] = M.COMPLEXION
+    v[ears, 9] = 0.431
+    v[ears, 10] = 0.94 * smooth((np.abs(v[ears, 0]) - 0.768) / 0.157)
+    return mesh
 
 
 # Inertial cues in degrees at the footfalls, head turns and lift-off. A
@@ -769,9 +820,9 @@ def throat(skin, pose, radius=RADIUS):
     ix = target.astype(int)
     cols = np.flatnonzero(shift > 0)
     ix = ix[:, cols]
-    moved = mix(grid[ix, cols, :9], grid[ix + 1, cols, :9], target[:, cols] - ix)
+    moved = mix(grid[ix, cols, :11], grid[ix + 1, cols, :11], target[:, cols] - ix)
     moved[..., 3:6] = normalize(moved[..., 3:6])
-    grid[start:65, cols, :9] = moved
+    grid[start:65, cols, :11] = moved
     rim = grid[start, :, :3].astype(float)
     head = pose.matrix("head")
     neck = pose.matrix("chest")
@@ -812,9 +863,10 @@ def throat(skin, pose, radius=RADIUS):
     gradient = mix(rgb("a95c45"), rgb("cc7654"), smooth(up / 0.43))
     shade = 1 - (0.274 * front + 0.125) * np.exp(-(((up - 0.581) / 0.183) ** 2))
     dye = mix(gradient * shade[..., None], grid[start, :, 6:9], smooth((up - 0.50) / 0.49))
-    skin_patch = surface(p, dye, M.SKIN, closed=True).vertices.reshape(*p.shape[:2], 12)
+    uv = mix(np.array([0.465, 0]), grid[start, :, 9:11], smooth(up))
+    skin_patch = surface(p, dye, M.COMPLEXION, uv=uv, closed=True).vertices.reshape(*p.shape[:2], 12)
     skin_patch[-1, :, 3:6] = normalize(skin_patch[-1, :, 3:6] + grid[start, :, 3:6])
-    grid[: start + 1, :, :9] = skin_patch[:, :, :9]
+    grid[: start + 1] = skin_patch
 
 
 def portrait(pose, expression, t, constriction=0):

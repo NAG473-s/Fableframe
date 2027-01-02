@@ -109,14 +109,14 @@ struct Lighting {
 
     // Evaluate the source disk once for diffuse lighting and its glint.
     // The light's apparent angular radius broadens a nearby reflection.
-    void lamps(V p, V n, V eye, V base, float nv, float wrap, int material, const Pattern &pattern,
-               V &direct, V &glints) const {
-        bool metal = material == Metal;
+    void lamps(V p, V n, V eye, V base, float nv, float wrap, int material, float skinRoughness,
+               const Pattern &pattern, V &direct, V &glints) const {
+        bool metal = material == Metal, skin = material == Skin || material == Complexion;
         float roughness = metal               ? .163f
                           : material == Gem   ? .112f
                           : material == Eye   ? .068f
                           : material == Water ? .044f
-                          : material == Skin  ? .448f
+                          : skin              ? skinRoughness
                                               : .61f;
         float strength = material == Fabric ? .009f : material == Gem ? .091f : .034f;
         for (int k = 0; k < s.lampCount; ++k) {
@@ -161,7 +161,9 @@ struct Lighting {
             return c * 3.25f;
         if (f.material == Unlit)
             return c;
-        bool skin = f.material == Skin, metal = f.material == Metal, gem = f.material == Gem;
+        bool portrait = f.material == Complexion, skin = portrait || f.material == Skin;
+        bool metal = f.material == Metal, gem = f.material == Gem;
+        float skinRoughness = portrait ? std::clamp(f.u, .08f, .85f) : .448f;
         bool straw = f.material == Straw;
         bool hair = f.material == Hair, leaf = f.material == Leaf || straw, cloth = f.material == Fabric;
         bool stone = f.material == Stone, leather = f.material == Leather;
@@ -192,7 +194,7 @@ struct Lighting {
         V direct = s.keyColor * (a * (key * .97f + .03f)) + s.sunColor * (b * sun) + pointLight * lamp;
         V glints;
         if constexpr (local)
-            lamps(p, n, eyeDir, c, nv, wrap, f.material, rotation, direct, glints);
+            lamps(p, n, eyeDir, c, nv, wrap, f.material, skinRoughness, rotation, direct, glints);
         V light = indirect + direct * (.818f + .182f * ao);
         if (f.material == Eye) {
             V eyeLight = white * (.38f + .25f * ao) + indirect * .38f + direct * .203f;
@@ -278,9 +280,18 @@ struct Lighting {
                 float forward = sun * rim * sat(ns + .86f);
                 light += V{.329f, .063f, .023f} * (warm + .54f * (1 - ao));
                 light += V{1.f, .174f, .057f} * (forward * .79f);
-                c = c * (.98f + .038f * noise(f.u * 390, f.v * 255));
+                if (portrait) {
+                    V back;
+                    if (f.v > 0 && nl < 0)
+                        back += s.keyColor * (-nl * keyMap.transmission(p));
+                    if (f.v > 0 && ns < 0)
+                        back += s.sunColor * (-ns * sunMap.transmission(p));
+                    light += V{1.31f, .231f, .099f} * back * sat(f.v);
+                } else {
+                    c = c * (.98f + .038f * noise(f.u * 390, f.v * 255));
+                }
             }
-            float rough = metal ? .163f : (gem ? .112f : (skin ? .448f : (leather ? .448f : .61f)));
+            float rough = metal ? .163f : gem ? .112f : skin ? skinRoughness : leather ? .448f : .61f;
             float strength = metal     ? .80f
                              : gem     ? .091f
                              : skin    ? .036f
@@ -326,6 +337,12 @@ struct Lighting {
         base = mix(base, s.haze, haze);
         spec = spec * (1 - haze);
         if (skin && s.scatter > 0) {
+            // Keep the short-path component of the outer layer in focus.
+            // Scatter only the remaining light through the deeper tissue.
+            if (portrait) {
+                gloss = spec + base * .26f;
+                return base * .74f;
+            }
             gloss = spec;
             return base;
         }

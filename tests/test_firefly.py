@@ -124,13 +124,13 @@ class FireflyTests(unittest.TestCase):
             # In head space every triangle on the front chart should
             # cover a positive area, even when the lid is almost closed.
             v = mesh.vertices
-            start = np.flatnonzero(v[:, 11] == Material.SKIN)[0]
+            start = np.flatnonzero(v[:, 11] == Material.COMPLEXION)[0]
             end = start + columns * rows
             faces = mesh.faces[(mesh.faces < end).all(axis=1)]
             a, b, c = v[faces, :3].transpose(1, 0, 2)
             self.assertTrue(np.all(np.cross(b - a, c - a)[:, 1] > 0))
             rings = v[start:end].reshape(rows, columns, 12)
-            np.testing.assert_array_equal(rings[inner - 1, :, :9], rings[inner, :, :9])
+            np.testing.assert_array_equal(rings[inner - 1], rings[inner])
             self.assertGreater((rings[1:, :, 3:6] * rings[:-1, :, 3:6]).sum(axis=2).min(), 0.4)
 
         for t in (0, 1.84, 5.19, 6.46, 7.5):
@@ -141,6 +141,26 @@ class FireflyTests(unittest.TestCase):
             for blink in (0, 0.5, 0.91, 0.99, 0.999, 0.99999, 1):
                 skin = shapes().deform(smile=0.64)
                 check(eye(skin, side, np.array([-0.31, 0.27]), blink, 0.29, 0.64), 273, 43, 22)
+
+    def test_complexion_is_attached_to_the_face_and_continues_across_the_lids(self):
+        base = shapes().deform()
+        smile = shapes().deform(smile=0.93, open=0.65)
+        np.testing.assert_array_equal(smile.vertices[:, 6:], base.vertices[:, 6:])
+        v = base.vertices
+        self.assertTrue(np.all(v[:, 11] == Material.COMPLEXION))
+        self.assertGreater(v[:, 9].min(), 0.08)
+        self.assertLess(v[:, 9].max(), 0.85)
+        self.assertLess(v[:, 9].min(), 0.26)
+        self.assertGreater(v[:, 9].max(), 0.48)
+        self.assertGreater(v[:, 10].max(), 0.49)
+        rim = {row.tobytes() for row in v}
+        for side in (-1, 1):
+            lid = eye(base, side, np.array([0.29, -0.18]), 0.97, 0.61, 0.74)
+            matches = sum(row.tobytes() in rim for row in lid.vertices)
+            self.assertGreaterEqual(matches, 273)
+        self.assertGreaterEqual(
+            sum(row.tobytes() in rim for row in mouth(base, performance(0).face).vertices), 409
+        )
 
     def test_palm_leaves_room_for_the_smile_and_surprise(self):
         # Check the on-screen distance from the actual fingers to each

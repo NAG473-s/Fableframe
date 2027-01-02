@@ -107,7 +107,8 @@ enum Material {
     Energy,
     Water,
     Straw,
-    Cornea
+    Cornea,
+    Complexion
 };
 
 inline float noise(float x, float y) {

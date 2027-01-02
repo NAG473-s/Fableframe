@@ -24,6 +24,7 @@ class Material(IntEnum):
     WATER = 13
     STRAW = 14
     CORNEA = 15
+    COMPLEXION = 16  # UV holds GGX roughness and backlight transmission.
 
 
 @lru_cache(maxsize=512)

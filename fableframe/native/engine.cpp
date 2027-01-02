@@ -192,7 +192,7 @@ static int render_samples(Settings s, const Vertex *vertices, int nv, const Tria
         for (int i = 0; i < w * h; ++i) {
             auto &surface = camera.surface[i];
             surface.normal = unit(surface.normal);
-            int m = surface.material;
+            int m = surface.material == Complexion ? Skin : surface.material;
             bool glossy = (m == Metal || m == Gem) && camera.depth[i] < s.focus + 1.61f;
             camera.filter[i] = m == Skin || glossy || m == Water ? m : 0;
         }

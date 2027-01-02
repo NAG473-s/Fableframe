@@ -501,6 +501,24 @@ inverse distance move both eyes toward the same new point. Overlapping moves
 are rejected. Place a third target along the way for opposite directions.
 The face rig still limits rotations, so turn the head for large changes.
 
+### Skin in close-up
+
+Use `Material.COMPLEXION` to paint a face with two additional values per
+vertex. Supply them as the `uv` argument of `surface`. The first value is
+GGX roughness (0.08 to 0.85). A moist lip can use 0.18 while a cheek might
+use 0.46. The second value controls transmission (0 to 1). Raise it over
+the thin edges of an ear. Both values interpolate across the triangle.
+Diffuse colour stays in linear RGB.
+
+Key and sun shadow depths estimate the distance from the illuminated side
+to the camera-facing surface. Thicknesses above 65 mm reject transmitted
+light. This approximation cannot distinguish two very close objects from
+one solid. Local lamps affect highlights and diffuse light. Skin diffusion
+keeps the reflection and part of the outer colour sharp. The
+[portrait](examples/firefly/portrait.py) carries these values and freckles
+through expressions and matches the entire vertex at stitched seams.
+`Material.SKIN` retains its existing procedural texture.
+
 ### Eye reflections
 
 Use `Material.CORNEA` for a moving reflection. Set the iris centre to UV

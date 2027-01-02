@@ -185,7 +185,7 @@ def portrait(knight):
     v = shaped.vertices
     v[optical, 3:6] = parts.vertices[optical, 3:6]
     v[optical, 6:9] = rgb("9d581c" if second else "277883")
-    skin = v[:, 11] == M.SKIN
+    skin = (v[:, 11] == M.SKIN) | (v[:, 11] == M.COMPLEXION)
     v[skin, 6:9] *= [0.463, 0.406, 0.437] if second else [1.217, 1.256, 1.263]
     v[v[:, 11] == M.HAIR, 6:9] *= [0.36, 0.46, 0.60] if second else [1.064, 0.868, 0.719]
     return shaped.moved(knight.actor.head)
