@@ -5,6 +5,7 @@ import argparse
 import importlib
 from pathlib import Path
 
+from .edit import FrameRange
 from .parts import receive_parts, write_part
 from .production import Production, Take, atomic_png
 
@@ -49,6 +50,14 @@ def main():
     parser.add_argument("--qp", type=int, default=18, help="H.264 quantizer, 1 to 51. Lower is finer.")
     parser.add_argument("--silent", action="store_true", help="Skip soundtrack")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--frames",
+        type=int,
+        nargs=2,
+        metavar=("FIRST", "STOP"),
+        help="Export zero-based frames FIRST through STOP - 1 with matching audio",
+    )
+    mode.add_argument("--shot", type=int, help="Export one complete shot, numbered from 1")
     mode.add_argument("--time", type=float, help="Render a single frame at this second")
     mode.add_argument(
         "--part", type=part, metavar="INDEX/COUNT", help="Render one share of the 3D plates as a ZIP"
@@ -77,6 +86,11 @@ def main():
     fps = args.fps if args.fps is not None else spec.FPS
     try:
         take = Take(spec, size, fps, args.ss, args.draft, args.samples, args.shutter, args.indirect)
+        span = FrameRange(*args.frames) if args.frames is not None else None
+        if args.shot is not None:
+            span = FrameRange.shot(take, args.shot)
+        if span is not None:
+            span.indices(take)
         production = Production(
             take, args.cache, None if args.clean_plate else getattr(spec, "composite", None)
         )
@@ -91,8 +105,10 @@ def main():
             if args.from_parts:
                 receive_parts(production, args.from_parts)
             else:
-                production.prepare(jobs=args.jobs)
-            production.video(args.output, soundtrack, master=args.master, qp=args.qp, jobs=args.jobs)
+                production.prepare(jobs=args.jobs, span=span)
+            production.video(
+                args.output, soundtrack, master=args.master, qp=args.qp, jobs=args.jobs, span=span
+            )
     except (ValueError, FileNotFoundError, RuntimeError) as err:
         parser.error(str(err))
     print(args.output.resolve())

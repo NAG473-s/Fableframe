@@ -10,12 +10,15 @@ from pathlib import Path
 
 import numpy as np
 
+from ..edit import FrameRange
 from .encoders import PRIMING, Compact, pack_rgb
 from .isobmff import FRAME_BYTES, RATE, Movie
 
 
-def soundtrack(path, count):
+def soundtrack(path, count, *, start=0):
     """Load uncompressed 16-bit mono or stereo WAV. Match the movie sample count."""
+    if any(type(n) is not int or n < 0 for n in (count, start)):
+        raise ValueError("Expected whole non-negative audio sample offsets")
     with wave.open(str(path), "rb") as wav:
         channels = wav.getnchannels()
         if wav.getsampwidth() != 2 or channels not in (1, 2) or wav.getcomptype() != "NONE":
@@ -23,22 +26,29 @@ def soundtrack(path, count):
         rate = wav.getframerate()
         if not 8000 <= rate <= 192000:
             raise ValueError("Unsupported WAV sample rate")
-        frames = min(wav.getnframes(), (count * rate + RATE - 1) // RATE + 1)
+        # Seek only to the requested portion. Keep the resampler on the
+        # absolute movie clock so edits match a slice of the full soundtrack.
+        first = start * rate // RATE
+        last = min(wav.getnframes(), ((start + count) * rate + RATE - 1) // RATE + 1)
+        if first >= last or count == 0:
+            return bytes(count * FRAME_BYTES)
+        end = min(count, max(0, round(wav.getnframes() * RATE / rate) - start))
+        wav.setpos(first)
+        frames = last - first
         data = wav.readframes(frames)
         if len(data) != frames * channels * 2:
             raise ValueError("Truncated WAV data")
     samples = np.frombuffer(data, "<i2").reshape(-1, channels)
     if rate != RATE and frames:
-        end = min(count, round(frames * RATE / rate))
-        times = np.arange(end) * rate / RATE
-        ramp = np.arange(frames)
+        times = np.arange(start, start + end) * rate / RATE
+        ramp = np.arange(first, last)
         samples = np.stack([np.interp(times, ramp, x) for x in samples.T], axis=1).round().astype("<i2")
     if channels == 1:
         samples = np.repeat(samples, 2, axis=1)
     return samples[:count].tobytes().ljust(count * FRAME_BYTES, b"\x00")
 
 
-def export(take, frames, path, audio=None, *, master=None, qp=18):
+def export(take, frames, path, audio=None, *, master=None, qp=18, span=None):
     """Stream both outputs from the same pixels. Publish only completed tracks."""
     path = Path(path)
     files = [path]
@@ -59,10 +69,16 @@ def export(take, frames, path, audio=None, *, master=None, qp=18):
     if not 1 <= qp <= 51:
         raise ValueError("AVC quantizer must be between 1 and 51")
 
-    def sample(index):
-        return round(index * RATE / take.fps)
+    selected = (FrameRange(0, take.count) if span is None else span).indices(take)
+    count = len(selected)
+    first = round(selected.start * RATE / take.fps)
 
-    sound = soundtrack(audio, sample(take.count)) if audio else None
+    def sample(index):
+        # Round both boundaries on the source clock. Consecutive exports
+        # concatenate without duplicating or dropping a sample at odd rates.
+        return round((selected.start + index) * RATE / take.fps) - first
+
+    sound = soundtrack(audio, sample(count), start=first) if audio else None
     with ExitStack() as stack:
         codec = None
         if compact:
@@ -79,10 +95,11 @@ def export(take, frames, path, audio=None, *, master=None, qp=18):
                 output,
                 take.size,
                 take.fps,
-                take.count,
+                count,
                 master=lossless,
                 has_audio=sound is not None,
                 priming=0 if lossless else PRIMING,
+                first_frame=selected.start,
             )
             movies.append((movie, tmp, file))
         # The independent MOV encoder can work on the same immutable RGB frame
@@ -112,8 +129,8 @@ def export(take, frames, path, audio=None, *, master=None, qp=18):
                             units.append(codec.access_unit(unit.ljust(4096, b"\x00")))
                             cursor += 1024
                     movie.append(packet, key, units)
-            if i % 48 == 0 or i + 1 == take.count:
-                print(f"Encoded {i + 1}/{take.count}", flush=True)
+            if i % 48 == 0 or i + 1 == count:
+                print(f"Encoded {i + 1}/{count}", flush=True)
         for movie, _, _ in movies:
             if not movie.master:
                 movie.avcc = codec.config(movie.video.sizes)

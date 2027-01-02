@@ -171,12 +171,13 @@ class Track:
 
 
 class Movie:
-    def __init__(self, file, size, fps, frames, *, master, has_audio, priming=0):
+    def __init__(self, file, size, fps, frames, *, master, has_audio, priming=0, first_frame=0):
         self.file = file
         self.master = master
         self.size = size
         self.fps = fps
         self.frames = frames
+        self.first_frame = first_frame
         self.video = Track(fps * 1000, 1000)
         self.audio = None
         if has_audio:
@@ -218,7 +219,9 @@ class Movie:
         video = self.video.atom(video_entry(self.size, self.avcc), duration, self.size)
         sound = b""
         if self.audio:
-            needed = round(self.frames * RATE / self.fps)
+            needed = round((self.first_frame + self.frames) * RATE / self.fps) - round(
+                self.first_frame * RATE / self.fps
+            )
             actual = self.audio.count * self.audio.tick - self.audio.priming
             if not needed <= actual < needed + self.audio.tick:
                 raise ValueError("Audio and video tracks have different durations")

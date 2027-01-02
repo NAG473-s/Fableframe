@@ -81,6 +81,18 @@ class ShotCache(unittest.TestCase):
             prod.prepare()
             work.assert_called_once_with([0, 1, 2, 3, 4, 5], 1)
 
+    def test_precise_clocks_distinguish_neighboring_exposures(self):
+        self.scene.SHOT_SOURCES = None
+        production = self.production()
+        self.assertNotEqual(production.path(0.9999999999), production.path(1.0))
+        self.scene.scene_time = lambda t: 1 + (t - 1) * 0.1
+        slow = production.path(1.0)
+        self.scene.scene_time = lambda t: 1 + (t - 1) * 0.2
+        self.assertNotEqual(slow, production.path(1.0))
+        self.scene.scene_time = lambda t: float("nan")
+        with self.assertRaisesRegex(ValueError, "finite"):
+            production.path(1.0)
+
     def test_validate_sources_at_startup(self):
         for invalid in [(), "shots.py", ((), (), "wide.py"), ((), (3,), ())]:
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "SHOT_SOURCES"):

@@ -18,6 +18,7 @@ from types import ModuleType
 
 from PIL import Image
 
+from .edit import FrameRange
 from .exposure import Exposure, shot_boundaries
 from .media import export
 from .media.encoders import native, pack_rgb
@@ -75,7 +76,11 @@ class Take:
         return index / self.fps
 
     def render_time(self, t):
-        return getattr(self.scene, "scene_time", lambda x: x)(t)
+        remap = getattr(self.scene, "scene_time", None)
+        moment = t if remap is None else remap(t)
+        if not math.isfinite(moment):
+            raise ValueError("The scene clock must return a finite time")
+        return moment
 
     def shot_keys(self):
         """Hash optional per-shot dependencies once per production, in edit order."""
@@ -124,6 +129,7 @@ class Take:
             ROOT / f
             for f in (
                 "animation.py",
+                "edit.py",
                 "production.py",
                 "exposure.py",
                 "renderer.py",
@@ -155,13 +161,24 @@ class Production:
         # Time-remapped stills can share a plate. Motion exposures also depend
         # on the values of the time map on both sides of the output instant.
         profile = self.take.exposure(t)
-        stamp = f"{self.take.render_time(t):012.6f}"
+        moment = self.take.render_time(t)
+        # Keep a readable time but distinguish adjacent instants down to
+        # floating point precision, even on opposite sides of a hard cut.
+        stamp = f"{moment:.17g}"
         if profile.samples > 1 and profile.shutter > 0:
-            stamp += f"_{t:012.6f}"
+            stamp += f"_{t:.17g}"
+            if hasattr(self.take.scene, "scene_time"):
+                clock = tuple(
+                    float(self.take.render_time(at))
+                    for at, _ in profile.instants(
+                        t, self.take.fps, self.take.scene.DURATION, self.take.cuts
+                    )
+                )
+                stamp += "_" + sha256(repr(clock).encode()).hexdigest()[:16]
         if self.shots:
             # The shutter never sees the previous shot at a cut.
             stamp += "_" + self.shots[bisect_right(self.take.cuts, t)]
-        return self.cache / f"{stamp}_{profile.samples}_{profile.shutter:g}_{profile.indirect}.png"
+        return self.cache / f"{stamp}_{profile.samples}_{profile.shutter:.17g}_{profile.indirect}.png"
 
     def plate(self, t):
         if not math.isfinite(t) or t < 0 or t >= self.take.scene.DURATION:
@@ -214,21 +231,29 @@ class Production:
                 for future in submitted:
                     future.cancel()
 
-    def prepare(self, jobs=1, *, priority=()):
+    def _indices(self, span):
+        if span is None:
+            span = FrameRange(0, self.take.count)
+        if not isinstance(span, FrameRange):
+            raise ValueError("Choose a FrameRange inside the take")
+        return span.indices(self.take)
+
+    def prepare(self, jobs=1, *, priority=(), span=None):
         """Cache frames independently. Only the final encode needs timeline order."""
         if not isinstance(jobs, int) or jobs < 1:
             raise ValueError("Use a positive number of parallel jobs")
-        count = self.take.count
+        indices = self._indices(span)
+        count = len(indices)
         first = dict.fromkeys(priority)
-        if any(not isinstance(i, int) or not 0 <= i < count for i in first):
-            raise ValueError("Priority frame outside the take")
+        if any(type(i) is not int or i not in indices for i in first):
+            raise ValueError("Priority frame outside the selected range")
 
         # A time-remapped hold may have many output frames but only one
         # clean plate. Assign its first occurrence to exactly one worker.
         owners = {}
         repeats = {}
         pending = {}
-        for i in dict.fromkeys((*first, *range(count))):
+        for i in dict.fromkeys((*first, *indices)):
             t = self.take.at(i)
             path = self.path(t)
             if path in owners:
@@ -267,7 +292,7 @@ class Production:
                 )
                 last = now
 
-    def frames(self, jobs=1):
+    def frames(self, jobs=1, *, span=None):
         """Yield final RGB frames in edit order with bounded lookahead.
 
         Parallel compositors must be importable, independent functions. When
@@ -275,26 +300,27 @@ class Production:
         """
         if not isinstance(jobs, int) or jobs < 1:
             raise ValueError("Use a positive number of parallel jobs")
-        count = self.take.count
-        jobs = min(jobs, count)
+        indices = self._indices(span)
+        jobs = min(jobs, len(indices))
         if jobs == 1 or self.composite is None:
-            for i in range(count):
+            for i in indices:
                 yield self.frame(self.take.at(i))
             return
         with self._pool(jobs, self.composite) as pool:
             # One frame on deck per worker, plus the next one to be encoded.
             # Waiting in submission order keeps slow frames in their place.
             pending = deque()
-            for i in range(count):
+            for i in indices:
                 pending.append(pool.submit(composite_one, i))
                 if len(pending) > jobs:
                     yield pending.popleft().result()
             while pending:
                 yield pending.popleft().result()
 
-    def video(self, path, audio=None, *, master=None, qp=18, jobs=1):
-        with closing(self.frames(jobs)) as frames:
-            export(self.take, frames, path, audio, master=master, qp=qp)
+    def video(self, path, audio=None, *, master=None, qp=18, jobs=1, span=None):
+        self._indices(span)
+        with closing(self.frames(jobs, span=span)) as frames:
+            export(self.take, frames, path, audio, master=master, qp=qp, span=span)
 
 
 def worker_threads(jobs):

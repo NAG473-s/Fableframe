@@ -94,10 +94,48 @@ The renderer caches lossless 3D frames under `renders/plates/`. Repeat the same 
 | `--shutter 90` | Set a 90° shutter for one quarter of a frame of motion blur. Zero freezes the motion within each exposure. |
 | `--indirect 12` | Trace twelve diffuse rays per nearby lighting probe and enable local glossy reflections. Zero uses the environment and screen-space occlusion. |
 | `--draft` | Use a single pose, cheaper shadows and fewer lens samples. Explicit sampling options still apply. |
+| `--shot 2` | Render only the second shot using the module's `CUTS`. Shot numbers start at one. |
+| `--frames 48 72` | Render frames 48 through 71. Frame indices start at zero and the end is exclusive. |
 | `--silent` | Omit the audio track. |
 | `--cache DIR` | Choose the cache root. |
 
 For a four-core budget, the commands above use one OpenMP thread per worker. Reduce `--jobs` on memory-constrained machines. A single still uses OpenMP directly. Parallel compositing requires an importable function whose output depends only on the current frame and time. Use one job for effects that rely on earlier frames. Fableframe compiles for the local x86 CPU by default. Set `FABLEFRAME_PORTABLE=1` before starting Python to turn off CPU-specific intrinsics. See the [benchmark](benchmarks/README.md) for a reproducible timing comparison. The [capacity probe](benchmarks/README.md#estimate-the-cost-of-a-new-render) estimates time and optional compute cost from full-resolution samples across all nine shots on the current machine.
+
+### Review a cut
+
+A partial render uses the same plate cache, shutter instants, animation and
+title times as the full film. Both movie formats start at the corresponding
+sample in the soundtrack. To check the wagon vote with its original sound,
+use either command below. Both select the same 63 frames at 24 fps.
+
+```sh
+uv run --frozen python -m fableframe examples.hay_bridge renders/vote.mp4 --shot 8 --jobs 4
+uv run --frozen python -m fableframe examples.hay_bridge renders/vote.mov --frames 276 339 --jobs 4
+```
+
+The [edit module](fableframe/edit.py) also maps a sequence of named shots
+to source times. Expose `DURATION` and `CUTS` so that shutter samples stay
+within each shot. In this example, `scene(t)` receives the original animation
+time. The overlay and soundtrack follow the finished edit.
+
+```python
+from fableframe import Shot, Timeline
+
+edit = Timeline(
+    Shot("approach", duration=2),
+    Shot("replay", duration=2, source=2, rate=-0.5),
+    Shot("hold", duration=1, source=1, rate=0),
+)
+DURATION, CUTS = edit.duration, edit.cuts
+
+
+def scene_time(t):
+    return edit.at(t).source
+```
+
+For a camera that continues moving over a frozen character, call
+`cue = edit.at(t)` inside `scene(t)` and skip the `scene_time` hook. Animate
+the camera with `cue.local` and the character with `cue.source`.
 
 ### Share render work across machines
 

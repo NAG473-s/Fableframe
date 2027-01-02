@@ -13,6 +13,7 @@ from unittest.mock import patch
 import numpy as np
 from PIL import Image
 
+from fableframe import FrameRange
 from fableframe.media import export, soundtrack
 from fableframe.media.encoders import Compact, high_profile_level, nal_units, pack_rgb
 from fableframe.media.isobmff import Track
@@ -142,6 +143,45 @@ class Master(unittest.TestCase):
                 self.assertEqual(decoded.tobytes(), im.tobytes())
         pcm = b"".join(data[p : p + 16000] for p in entries(locate(a, b"stco")))
         self.assertEqual(pcm, self.pcm)
+
+    def test_trimmed_master_preserves_original_samples(self):
+        location = self.root / "tail.mov"
+        span = FrameRange(1, 3)
+        export(self.take, self.pictures[1:], location, self.src, span=span)
+        data = location.read_bytes()
+        video, audio = atoms(locate(data, b"moov"), b"trak")
+        v, a = table(video), table(audio)
+        self.assertEqual(entries(locate(v, b"stts"), "II"), (2, 1000))
+        self.assertEqual(entries(locate(a, b"stts"), "II"), (8000, 1))
+        offsets = entries(locate(a, b"stco"))
+        self.assertEqual(b"".join(data[start : start + 16000] for start in offsets), self.pcm[16000:])
+
+    def test_adjacent_edits_preserve_pcm_at_fractional_sample_boundaries(self):
+        take = Take(SimpleNamespace(DURATION=1), self.take.size, 29)
+        source = make_wave(self.src, n=48000)
+        pieces = []
+        for n in range(29):
+            dest = self.root / "frame.mov"
+            export(take, self.pictures[:1], dest, self.src, span=FrameRange(n, n + 1))
+            blob = dest.read_bytes()
+            _, audio = atoms(locate(blob, b"moov"), b"trak")
+            (start,) = entries(locate(table(audio), b"stco"))
+            count, tick = entries(locate(table(audio), b"stts"), "II")
+            self.assertEqual(tick, 1)
+            pieces.append(blob[start : start + 4 * count])
+        self.assertEqual(b"".join(pieces), source)
+
+    def test_audio_seek_matches_non_integral_resampling(self):
+        for rate in (8000, 44100, 48000, 96000, 192000):
+            with wave.open(str(self.src), "wb") as w:
+                w.setparams((1, 2, rate, 0, "NONE", "NONE"))
+                w.writeframes(
+                    np.random.default_rng(rate).integers(-900, 900, rate // 3, dtype="<i2").tobytes()
+                )
+            full = soundtrack(self.src, 24000)
+            for start in (0, 13, 7267, 15768, 20947):
+                actual = soundtrack(self.src, 3053, start=start)
+                self.assertEqual(actual, full[4 * start : 4 * (start + 3053)])
 
     def test_transactional_output(self):
         dst = self.root / "show.mov"
