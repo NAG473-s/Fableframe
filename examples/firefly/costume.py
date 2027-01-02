@@ -501,11 +501,11 @@ def cuff():
     )
 
 
-def traveller(acting, t, footprints=None):
+def traveller(acting, t, footprints=None, *, pupil=None):
     pose = acting.pose
     pelvis = pose.matrix("pelvis")
     pieces = [
-        portrait(pose, acting.face, t, PUPIL.at(t)),
+        portrait(pose, acting.face, t, PUPIL.at(t) if pupil is None else pupil),
         coat().deform(pose),
         satchel().moved(satchel_frame(pose)),
         scarf(t, pose),

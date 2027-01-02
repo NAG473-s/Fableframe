@@ -15,9 +15,10 @@ from .worker import MAX_PNG, MAX_RESPONSE, request
 
 # Conservative ceilings above Stockholm x86 on-demand prices (December 2026).
 # Use integer nanodollars, even when AWS would apply credits or a free tier.
-# 2048 MB, 60s timeout, 10s first init plus slack for billing boundaries.
+# 2048 MB, 210s timeout for full-HD shutter integration, 10s first init
+# plus slack for billing boundaries.
 MEMORY = 2048
-TIMEOUT = 60
+TIMEOUT = 210
 MAX_MS = (TIMEOUT + 15) * 1000
 WIRE_LIMIT = MAX_RESPONSE + 64_000
 

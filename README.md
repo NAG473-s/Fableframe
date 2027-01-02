@@ -7,9 +7,39 @@ Fableframe is a scriptable 3D animation studio. An author writes a scene in Pyth
 The **Fableframe engine**, tools, tests and documentation are available under
 [Apache 2.0](LICENSE). The production material for [Test 663](examples/test663/LICENSE),
 [The Sliding Boot](examples/sliding_boot/LICENSE), [The Bridge Upgrade](examples/hay_bridge/LICENSE),
-[The Firefly](examples/firefly/LICENSE), [Sparring](examples/sparring/LICENSE) and the [finished films](films/LICENSE)
+[The Firefly](examples/firefly/LICENSE), [Sparring](examples/sparring/LICENSE),
+[The Dullahan](examples/dullahan/LICENSE) and the [finished films](films/LICENSE)
 are separately reserved. See the
 [licensing guide](LICENSING.md) for the scope of each notice.
+
+## The Dullahan
+
+[English subtitles](examples/dullahan/The-Dullahan.en.srt) · [Shot list](examples/dullahan/shots.py) · [Stereo soundtrack](examples/dullahan/soundtrack.wav)
+
+The horse stops. A headless rider calls out a name. Nora Flynn has one gold
+coin and two narrow escapes. On the third night, the bridge gives way.
+This is an original dark fairy tale inspired by the Irish Dullahan. Nora,
+Éamon, their conversations and the ending belong to this telling.
+
+The 90-second portrait film opens on a 36-frame teaser. Its 54 shots run at
+24 fps and 1080 × 1920. The shutter integrates 24,390 moving poses, including
+the hoof strike, the spinning coin and the outstretched hands. During the
+rescue, [Nora](examples/dullahan/nora.py) and [the rider](examples/dullahan/rider.py)
+follow one grip point across three cameras. Dialogue follows separate mouth
+tracks. The voice-over leaves Nora free to react in silence. The final pass
+adds the title, 42 English captions and a 48 kHz stereo mix of synthetic
+voices, effects and an original instrumental score made with Sound.
+
+```sh
+# Inspect a moment or render the complete film. Both commands run locally.
+uv run --frozen python -m fableframe examples.dullahan renders/coin.png --time 37.31
+uv run --frozen python -m fableframe examples.dullahan renders/The-Dullahan.mp4 --jobs 4 --qp 22
+```
+
+Install Open Sans Bold and DejaVu Serif Condensed Bold for the original
+typography. For parallel rendering on [AWS Lambda](#prepare-frames-on-aws-lambda),
+use the same scene, frame settings and cache root locally and remotely.
+Only the local process handles the soundtrack, subtitles and movie export.
 
 ## Test 663
 
@@ -344,7 +374,9 @@ The command below creates temporary resources. It needs a named, authenticated
 profile with Lambda, IAM role creation and passing, cleanup, Free Tier read
 and IAM Access Analyzer validation permissions. The worker itself has no attached
 policies, public endpoint, triggers, provisioned capacity or bucket. It uses
-2,048 MB of RAM and the included 512 MB of temporary storage.
+2,048 MB of RAM and the included 512 MB of temporary storage. The 210-second
+timeout accommodates complex full-HD exposures. A single reservation, including
+initialization time and transfer, is under one US cent at the rates below.
 
 ```sh
 # Live example. Replace the profile name. Reserve at most 5 US cents in this local journal.

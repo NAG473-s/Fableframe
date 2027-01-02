@@ -133,7 +133,10 @@ class LambdaFrames(unittest.TestCase):
             arrivals.wait(timeout=10)
             return worker.render(self.p, event), d.RESERVE
 
-        with d.Allowance(self.ledger, 1) as budget:
+        # Give the barrier exactly three full-timeout reservations.
+        cents = (3 * d.RESERVE + 9_999_999) // 10_000_000
+        self.assertEqual(cents * 10_000_000 // d.RESERVE, 3)
+        with d.Allowance(self.ledger, cents) as budget:
             n = d.dispatch(self.p, range(10), local, budget, jobs=7)
             self.assertEqual(n, 3)
             self.assertEqual(budget.spent, 3 * d.RESERVE)

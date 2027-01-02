@@ -23,6 +23,7 @@ the Apache license.
 | --- | --- |
 | [examples/test663/](examples/test663/LICENSE) | Production scripts, procedural models, character designs, animation, environments, story, graphics and soundtrack |
 | [examples/sliding_boot/](examples/sliding_boot/LICENSE) | The Sliding Boot character and prop models, alternate fittings and acting rehearsal, choreography, cameras, set, graphics, dialogue, sound mix and production scripts |
+| [examples/dullahan/](examples/dullahan/LICENSE) | The Dullahan story, characters, gold piece, horse, bridge, animation, lighting, cameras, titles, dialogue, sound mix and production scripts |
 | [examples/hay_bridge/](examples/hay_bridge/LICENSE) | The Bridge Upgrade ponies, wagons, mill, river, bridge, animation, cameras, graphics, dialogue, sound mix and production scripts |
 | [examples/firefly/](examples/firefly/LICENSE) | The Firefly character designs, models, garden, choreography, cameras, lighting and scene scripts |
 | [examples/sparring/](examples/sparring/LICENSE) | Sparring character and prop models, choreography, cameras, lighting, scene scripts and performance checks |

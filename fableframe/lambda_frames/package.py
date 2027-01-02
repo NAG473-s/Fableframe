@@ -20,6 +20,7 @@ SCENES = {
     "examples.pose_study": (),
     "examples.firefly": ("firefly",),
     "examples.hay_bridge": ("hay_bridge", "test663"),
+    "examples.dullahan": ("dullahan", "firefly", "hay_bridge", "test663"),
     "examples.test663": ("test663",),
     "examples.sliding_boot": ("sliding_boot", "test663"),
     "examples.test663.encore": CAST,

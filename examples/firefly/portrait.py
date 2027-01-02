@@ -887,7 +887,29 @@ def curls():
         elif j in (1, 2, 15):
             phi += {1: 0.517, 2: 0.279, 15: -0.293}[j] * sweep
         path = xyz(r * np.sin(phi), 0.075 - r * np.cos(phi), z)
-        curl(path, rng.uniform(0.168, 0.248), (np.sin(theta), -np.cos(theta), 0), 2.47, 0.724)
+        width = rng.uniform(0.168, 0.248)
+        # Comb the two temple locks back in an S instead of letting the
+        # wisps meet in a point below her cheek. Keep the earring clear.
+        if j in (16, 17):
+            path[5:] = (
+                [
+                    (-0.823, -0.432, 0.377),
+                    (-0.916, -0.421, 0.122),
+                    (-0.888, -0.410, -0.086),
+                    (-0.810, -0.431, -0.237),
+                    (-0.825, -0.482, -0.333),
+                ]
+                if j == 16
+                else [
+                    (-0.681, -0.647, 0.348),
+                    (-0.749, -0.621, 0.157),
+                    (-0.709, -0.578, -0.072),
+                    (-0.825, -0.506, -0.272),
+                    (-0.908, -0.459, -0.237),
+                ]
+            )
+            width *= 0.904 if j == 16 else 0.831
+        curl(path, width, (np.sin(theta), -np.cos(theta), 0), 2.47, 0.724)
     for side in (-1, 1):
         curl(
             [
@@ -969,6 +991,23 @@ def curls():
         twist=1.57,
         flat=0.73,
     )
+    for j in range(2):
+        curl(
+            [
+                (-0.762, -0.523, 0.512),
+                (-0.839 - 0.028 * j, -0.587, 0.247),
+                (-0.808 - 0.036 * j, -0.547, -0.041),
+                (-0.731, -0.568, -0.212 - 0.085 * j),
+                (-0.762 - 0.024 * j, -0.500, -0.405 - 0.046 * j),
+                (-0.862, -0.412, -0.413 - 0.026 * j),
+                (-0.877, -0.346, -0.347),
+            ],
+            0.062 - 0.033 * j,
+            normal=(-0.77, -0.59, 0),
+            twist=1.13 + 1.22 * j,
+            flat=0.58,
+            front=True,
+        )
     parts = [under_band(merge(parts)), headband()]
     # Brass four-point compass pin.
     coin = (-0.706, -0.869, 0.64)
