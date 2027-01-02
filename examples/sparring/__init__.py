@@ -114,9 +114,8 @@ def camera(f, pair):
     return closeup(h, (1.086 + 0.168 * amount, -0.585, 0.31), 54.1, 0.024, -0.42)
 
 
-def light(pair, f):
+def light(pair, *, portrait):
     h, m = marks(pair)
-    portrait = 134 <= f < 147 or f >= 248
     return replace(
         arena.outdoor(),
         key=(-0.467, -0.959, 0.38),
@@ -198,7 +197,12 @@ def festival(t):
 def frame(f, *, story=True):
     take = partners(f)
     cam = camera(f, take)
-    lights = light(take, f)
+    lights = light(take, portrait=134 <= f < 147 or f >= 248)
+    return stage(f, take, cam, lights, story=story)
+
+
+def stage(f, take, cam, lights, *, story=True):
+    """Film the exchange from a chosen angle, including camera-facing effects."""
     t = f / FPS
     parts = [model(take.brin, t).moved(A), royal(take.mallow).moved(B)]
     if story:

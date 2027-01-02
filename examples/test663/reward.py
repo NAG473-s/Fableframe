@@ -9,7 +9,8 @@ from fableframe.animation import blink, curve, ease, track
 from .actors import Action, animate
 
 
-def reward(t):
+def reward(t, *, performance=None):
+    """Optionally refit the action before building the actor and tracking the head."""
     heal = ease(t, 13.43, 14.76) * (1 - ease(t, 14.76, 16.29))
     smile = ease(t, 14.68, 15.54)
     gasp = ease(t, 13.58, 13.94) - ease(t, 14.07, 14.65)
@@ -164,6 +165,8 @@ def reward(t):
         wind=0.47 * wave + gasp - 0.72 * attack,
         recoil=gasp - 0.36 * wave * swing,
     )
+    if performance is not None:
+        a = performance(a, t)
     actor = animate(a, t, True)
     if t < 16.25:
         u = ease(t, 13.52, 16.18)

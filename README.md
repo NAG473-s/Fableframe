@@ -42,6 +42,24 @@ one another, the shield against its bracer and the hammer against Mallow’s
 face and beard. A tenth of a millimetre separates the rounded striking
 surfaces. Camera shake, sparks and both actors follow the same impact times.
 
+### Test 663 with the new cast
+
+[Encore](examples/test663/encore.py) puts the new actors into the original
+25.5-second edit. It shares the final mix, card graphics and all nine shots
+with the release. The released MP4 and the original scene entry point stay
+unchanged.
+
+[Brin](examples/test663/closeups.py) looks up from the Heal button in the
+teaser. During the reveal, the letters move with the card. The eyes follow
+the changing position of the word “Enemy” before looking back at Mallow.
+[Mallow](examples/test663/gratitude.py) checks the source of the spell,
+meets the viewer’s gaze and waves from the shoulder. The jaw, lips and
+tongue follow speech cues timed to the two recorded voices.
+
+```bash
+uv run --frozen python -m fableframe examples.test663.encore renders/encore.mp4 --size 360x640 --draft --jobs 4
+```
+
 ## The Sliding Boot
 
 [Watch the finished short](films/The-Sliding-Boot.mp4) · [Shorts cover](films/The-Sliding-Boot-Cover.jpg) · [English subtitles](examples/sliding_boot/The-Sliding-Boot.en.srt) · [Shot plan](examples/sliding_boot/scene.py)
