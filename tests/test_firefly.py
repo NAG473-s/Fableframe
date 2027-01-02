@@ -31,7 +31,19 @@ from examples.firefly.performance import (
     performance,
     respiration,
 )
-from examples.firefly.portrait import RADIUS, eye, mouth, pendant_frame, shapes
+from examples.firefly.portrait import (
+    BAND_HEIGHT,
+    GROOM_SCALE,
+    RADIUS,
+    band_center,
+    band_radius,
+    curls,
+    eye,
+    mouth,
+    pendant_frame,
+    shapes,
+    sway,
+)
 from fableframe import FrameRange, Material, SurfacePin, project, render
 from fableframe.geometry import transform
 from fableframe.production import Take
@@ -200,6 +212,21 @@ class FireflyTests(unittest.TestCase):
         area = [(radius < 0.54).sum() for radius in radii]
         self.assertLess(area[1], area[2])
         self.assertLess(area[2], area[0])
+
+    def test_loose_hair_moves_while_the_band_stays_seated(self):
+        model = curls().vertices
+        strand = model[:, 11] == Material.HAIR
+        self.assertTrue(np.all(np.linalg.norm(model[:, 3:6], axis=1) > 0.99))
+        for t in (0.25, 2.21, 4.12, 6.35, 7.19):
+            v = sway(t).vertices
+            np.testing.assert_array_equal(v[~strand], model[~strand])
+            self.assertGreater(np.max(abs(v[strand, :3] - model[strand, :3])), 0.01)
+            x, y, z = (v[strand, :3] / GROOM_SCALE).T
+            a = np.arctan2(x, z - BAND_HEIGHT)
+            r = np.hypot(x, z - BAND_HEIGHT)
+            under = (abs(y - band_center(a)) < 0.08) & (abs(a) < 1.5)
+            self.assertGreater(under.sum(), 100)
+            self.assertLess(np.max(r[under] - band_radius(a[under])), 0)
 
     def test_pendants_follow_gravity_and_scarf_lengths_are_constant(self):
         for t in (0, 0.83, 1.72, 2.19, 3.8, 4.494, 5.86, 6.21, 6.47, 7.498):

@@ -15,6 +15,8 @@ SKIN = "ca7953"
 RADIUS = 0.14
 EYES = 0.341
 BROW = "441f24"
+BAND_HEIGHT = 0.162
+GROOM_SCALE = (0.883, 0.969, 0.953)
 
 
 def bump(x, z, cx, cz, w, h):
@@ -527,13 +529,72 @@ def pendant_frame(head, side, t):
     return frame
 
 
+def band_radius(angle):
+    crown = 1.171 - 0.043 * np.sin(angle) ** 2
+    return (
+        crown
+        - 0.041 * np.exp(-(((angle - 0.317) / 0.237) ** 2))
+        - 0.057 * smooth((angle - 1.23) / 0.33)
+    )
+
+
+def band_center(angle):
+    k = np.sin(angle) ** 2
+    return 0.332 - 0.343 * k - 0.166 * k**2
+
+
+def compress(points):
+    # Compress the hair where it passes under the band. Work in cylindrical
+    # coordinates about the forehead and roll off the pressure at its edges.
+    x, y, z = points.T
+    z = z - BAND_HEIGHT
+    r = np.hypot(x, z)
+    a = np.arctan2(x, z)
+    d = np.abs(y - band_center(a))
+    n = band_radius(a) - 0.015
+    blend = smooth((0.279 - d) / 0.172) * smooth((1.91 - np.abs(a)) / 0.32)
+    blend *= smooth((r - 0.902) / 0.107)
+    dr = 0.5 * (r - n + np.hypot(r - n, 0.049))
+    return points - xyz(np.sin(a), 0, np.cos(a)) * (dr * blend)[:, None]
+
+
+def under_band(hair):
+    x, y, z = hair.vertices[:, :3].T
+    r = np.hypot(x, z - BAND_HEIGHT)
+    a = np.arctan2(x, z - BAND_HEIGHT)
+    middle = np.abs(y - band_center(a)) < 0.28
+    active = (r > 0.90) & middle & (np.abs(a) < 1.92)
+    return hair.deformed(compress, mask=active)
+
+
+def headband():
+    # A softly padded band with two lines of gold stitching. Fold the
+    # tips inward so the ends lie under the hair behind the ears.
+    a = np.linspace(-1.912, 1.941, 143)[:, None]
+    fade = smooth((np.abs(a) - 1.477) / 0.461)
+    axis = xyz(np.sin(a), 0, np.cos(a))
+    base = axis * (band_radius(a) - 0.251 * fade)[..., None]
+    base += xyz(0, band_center(a) - 0.097 * fade, BAND_HEIGHT)
+    theta = np.linspace(np.pi, -np.pi, 33)[None]
+    radius = 0.048 * np.cos(theta)
+    z = 0.113 * np.sin(theta)
+    weave = base + axis * radius[..., None] + xyz(0, z, 0)
+    color = mix(rgb("0b4f62"), rgb("17979b"), smooth(np.cos(theta)))
+    parts = [surface(weave, color, M.FABRIC, closed=True)]
+    for s in (-1, 1):
+        wire = base + 0.033 * axis
+        wire[:, :, 1] += 0.079 * s
+        parts.append(tube(wire[:, 0], 0.0069, "e8ae56", M.FABRIC, n=7))
+    return merge(parts)
+
+
 @lru_cache(maxsize=1)
 def curls():
     rng = np.random.default_rng(818)
     parts = [ball((0, 0.19, 0.26), (0.941, 0.879, 0.995), "491d22", M.HAIR, n=72)]
     colors = ("703027", "6b2725", "69221f", "913626", "85281d", "772417")
 
-    def curl(path, width, normal=(0, -1, 0), twist=0.5, flat=0.77):
+    def curl(path, width, normal=(0, -1, 0), twist=0.5, flat=0.77, *, front=False):
         i = len(parts)
         parts.append(
             lock(
@@ -543,9 +604,9 @@ def curls():
                 seed=i * 31,
                 normal=normal,
                 twist=twist,
-                strands=8,
-                steps=24,
-                clumps=3,
+                strands=17 if front else 8,
+                steps=41 if front else 24,
+                clumps=4 if front else 3,
                 flat=flat,
             )
         )
@@ -604,6 +665,7 @@ def curls():
             0.193 - j * 0.012,
             twist=1.6 + j * 0.35,
             flat=0.76,
+            front=True,
         )
     for j in range(4):
         curl(
@@ -617,6 +679,7 @@ def curls():
             ],
             0.152 - j * 0.014,
             twist=2.3,
+            front=True,
         )
     # Shorter locks tuck under the longer ones at the nape. Stagger
     # their seams and vary each tip instead of exposing the scalp.
@@ -628,24 +691,23 @@ def curls():
         z = 0.713 - v * (1.39 + 0.096 * np.sin(3.43 * i + 1.7))
         path = xyz(r * np.sin(u) * 0.953, 0.085 + r * np.cos(u), z)
         curl(path, 0.164 + 0.027 * np.sin(2.8 * i), (np.sin(phi), np.cos(phi), 0), 1.272, 0.53)
-    # A teal band and a brass, four-point compass pin.
-    # A narrow band over the crown. Close both ends inside the hair
-    # behind the ears so no disconnected fragments poke through the back.
-    band_path = [
-        (-0.826, -0.256, -0.127),
-        (-0.997, -0.243, 0.159),
-        (-1.032, -0.019, 0.532),
-        (-0.903, 0.19, 0.942),
-        (-0.599, 0.31, 1.187),
-        (-0.25, 0.344, 1.317),
-        (0.14, 0.345, 1.348),
-        (0.517, 0.318, 1.236),
-        (0.887, 0.174, 0.991),
-        (1.034, 0.04, 0.59),
-        (1.067, -0.136, 0.238),
-        (0.811, -0.235, -0.154),
-    ]
-    parts.append(tube(band_path, 0.081, "188388", M.FABRIC, n=17, steps=69, up=(0, 1, 0), flat=0.76))
+    # A softer curl in front of the ear supports the turned end of the band.
+    curl(
+        [
+            (0.749, 0.03, 0.69),
+            (0.945, -0.084, 0.49),
+            (1.021, -0.197, 0.278),
+            (0.934, -0.176, 0.036),
+            (0.983, -0.096, -0.23),
+            (0.875, -0.064, -0.336),
+        ],
+        0.121,
+        normal=(1, 0, 0),
+        twist=1.57,
+        flat=0.73,
+    )
+    parts = [under_band(merge(parts)), headband()]
+    # Brass four-point compass pin.
     coin = (-0.706, -0.869, 0.64)
     parts.append(ball(coin, (0.161, 0.052, 0.161), "e99536", M.METAL, n=32))
     parts.append(ball((-0.706, -0.91, 0.64), (0.125, 0.038, 0.125), "0b5260", M.METAL, n=32))
@@ -661,7 +723,7 @@ def curls():
             )
         )
     parts.append(gem((-0.706, -0.967, 0.64), (0.046, 0.026, 0.046), "5fe4c9"))
-    return merge(parts).place(scale=(0.883, 0.969, 0.953))
+    return merge(parts).place(scale=GROOM_SCALE)
 
 
 @lru_cache(maxsize=1)

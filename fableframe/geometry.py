@@ -73,6 +73,51 @@ class Mesh:
     def place(self, at=(0, 0, 0), rot=(0, 0, 0), scale=1):
         return self.moved(transform(at, rot, scale))
 
+    def deformed(self, mapping, *, step=1e-5, mask=None):
+        """Apply a smooth pointwise 3D map and transport the shading normals.
+
+        The function receives an N x 3 array and returns an array of the
+        same shape. Use a central difference step small compared to the
+        details of the deformation, in model units. A boolean vertex mask
+        limits the operation to one part of a larger mesh.
+        """
+        if not (np.isscalar(step) and np.isfinite(step) and step > 0):
+            raise ValueError("A positive finite step is required")
+        if mask is None:
+            mask = slice(None)
+        else:
+            mask = np.asarray(mask)
+            if mask.shape != (len(self.vertices),) or mask.dtype != np.bool_:
+                raise ValueError("Expected one boolean per vertex")
+        v = self.vertices.copy()
+        p = v[mask, :3].astype(float)
+        if not len(p):
+            return Mesh(v, self.faces)
+
+        def evaluate(points):
+            values = np.asarray(mapping(points), dtype=float)
+            if values.shape != p.shape or not np.isfinite(values).all():
+                raise ValueError("The deformation must return one finite 3D point per input")
+            return values
+
+        # Each column of the local Jacobian is a deformed coordinate
+        # direction. Apply the inverse transpose by the cofactor formula
+        # so analytic strand normals survive even on very thin triangles.
+        x, y, z = ((evaluate(p + d) - evaluate(p - d)) / (2 * step) for d in step * np.eye(3))
+        a, b, c = np.cross(y, z), np.cross(z, x), np.cross(x, y)
+        det = np.sum(a * x, axis=1)
+        # Compare with the column lengths to allow uniform scaling.
+        scale = np.linalg.norm(x, axis=1) * np.linalg.norm(y, axis=1) * np.linalg.norm(z, axis=1)
+        if not np.isfinite(det).all() or np.any(abs(det) <= 1e-10 * scale):
+            raise ValueError("A singular deformation cannot transport normals")
+        nx, ny, nz = v[mask, 3:6].astype(float).T[:, :, None]
+        normals = nx * a + ny * b + nz * c
+        lengths = np.linalg.norm(normals, axis=1, keepdims=True)
+        normals /= np.where(lengths > 0, lengths, 1)
+        v[mask, 3:6] = normals * np.sign(det[:, None])
+        v[mask, :3] = evaluate(p)
+        return Mesh(v, self.faces)
+
     def instances(self, at, rot=(0, 0, 0), scale=1, *, colors=None):
         """Expand many placements of a mesh in order, preserving normals and UVs.
 
