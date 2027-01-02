@@ -5,10 +5,11 @@ from functools import lru_cache
 
 import numpy as np
 
-from fableframe import BlendShapes, Mesh, merge
+from fableframe import BlendShapes, Mesh, SpringTrack, merge
 from fableframe.geometry import Material as M
-from fableframe.geometry import ball, gem, hoop, normalize, rgb, surface, tube, xyz
+from fableframe.geometry import ball, gem, hoop, normalize, rgb, surface, transform, tube, xyz
 from fableframe.groom import fibers, lock
+from fableframe.skeleton import align
 
 SKIN = "ca7953"
 RADIUS = 0.14
@@ -395,20 +396,70 @@ def details():
                 steps=17,
             )
         )
-        parts.append(
-            hoop(
-                (side * 0.805, -0.10, -0.464),
-                (0.072, 0.097),
-                0.015,
-                "f9ba50",
-                M.METAL,
-                rot=(87, 0, side * 27),
-                n=32,
-            )
-        )
-        parts.append(gem((side * 0.805, -0.10, -0.589), (0.043, 0.043, 0.071), "34cebe"))
-
+        parts.append(ball((side * 0.808, -0.115, -0.379), 0.032, "efb543", M.METAL, n=16))
     return merge(parts)
+
+
+# Inertial cues in degrees at the footfalls, head turns and lift-off. A
+# single cue drives opposite ears differently as the skull turns in yaw.
+IMPULSES = (
+    (-0.11, (0, 0, 0)),
+    (0.05, (-5, -4, 3)),
+    (0.24, (0, 0, 0)),
+    (0.48, (4, 4, -2)),
+    (0.66, (0, 0, 0)),
+    (0.93, (-5, -8, 4)),
+    (1.21, (-2, 8, 0)),
+    (1.38, (4, 0, -3)),
+    (1.71, (-7, 4, 4)),
+    (1.85, (0, 0, 0)),
+    (2.12, (-12, -5, 1)),
+    (2.27, (2, 3, 0)),
+    (2.5, (0, 0, 0)),
+    (2.94, (6, -3, -1)),
+    (3.17, (0, 0, 0)),
+    (3.42, (-5, 4, 2)),
+    (3.76, (1, -3, 0)),
+    (3.97, (0, 2, 1)),
+    (4.38, (5, -2, 0)),
+    (4.54, (-4, 0, 0)),
+    (4.97, (1, 0, 1)),
+    (5.16, (0, 0, 0)),
+    (5.67, (2, -1, 0)),
+    (5.92, (0, 0, 0)),
+    (6.14, (-11, -3, 4)),
+    (6.4, (2, 8, 0)),
+    (6.72, (0, -1, -2)),
+    (6.92, (-4, -3, 0)),
+    (7.18, (8, -5, 3)),
+    (7.39, (2, 4, 0)),
+    (7.51, (0, 0, 0)),
+)
+PENDANT = SpringTrack(*IMPULSES, frequency=3.12, damping=0.34)
+FRINGE = SpringTrack(*IMPULSES, frequency=2.26, damping=0.47)
+
+
+@lru_cache(maxsize=1)
+def earring():
+    return merge(
+        [
+            hoop((0, 0, -0.081), (0.067, 0.086), 0.012, "ffc64a", M.METAL, rot=(90, 0, 0), n=32),
+            hoop((0, 0, -0.177), (0.021, 0.025), 0.009, "efaa29", M.METAL, rot=(90, 0, 72), n=17),
+            gem((0, 0, -0.224), (0.046, 0.036, 0.073), "1fd5be"),
+            ball((0, 0, -0.20), (0.032, 0.028, 0.029), "23a799", M.GEM, n=16),
+        ]
+    )
+
+
+def pendant_frame(head, side, t):
+    # Keep the pivot in the lobe but let gravity keep the pendant upright.
+    # Work in head space so the final portrait scale also applies here.
+    pivot = (side * 0.808, -0.115, -0.379)
+    pitch, yaw, roll = PENDANT.at(t)
+    axis = transform(rot=(pitch + side * yaw, roll, 0))[:3, 2]
+    frame = transform(pivot, rot=(0, 0, side * 27))
+    frame[:3, :3] = align((0, 0, 1), head[:3, :3].T @ axis) @ frame[:3, :3]
+    return frame
 
 
 @lru_cache(maxsize=1)
@@ -534,9 +585,10 @@ def sway(t):
     model = curls()
     ids, w, phase = hair_weights()
     v = model.vertices.copy()
+    pitch, turn, roll = FRINGE.at(t)
     wind = 5.4 * t + phase
-    v[ids, 0] += w * (0.061 * np.sin(wind) + 0.021 * np.sin(10.24 * t - phase))
-    v[ids, 1] += w * 0.054 * np.cos(wind)
+    v[ids, 0] += w * (0.027 * np.sin(wind) + 0.0061 * turn - 0.0048 * roll)
+    v[ids, 1] += w * (0.028 * np.cos(wind) + 0.0061 * pitch)
     v[ids, 2] += w * 0.016 * np.sin(wind * 1.82)
     return Mesh(v, model.faces)
 
@@ -553,6 +605,7 @@ def portrait(pose, expression, t):
         sway(t),
     ]
     for side, sign in ((-1, "R"), (1, "L")):
+        parts.append(earring().moved(pendant_frame(head, side, t)))
         direction = head[:3, :3].T @ -pose.matrix("eye." + sign)[:3, 1]
         blink = expression.blink_left if side == 1 else expression.blink_right
         raised = expression.brows + side * expression.asymmetry * 0.5

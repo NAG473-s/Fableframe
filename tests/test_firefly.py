@@ -8,10 +8,10 @@ from pathlib import Path
 import numpy as np
 
 from examples import firefly as study
-from examples.firefly.costume import CLASP, SATCHEL, boot, hand, palm, satchel_frame
+from examples.firefly.costume import CLASP, SATCHEL, boot, hand, palm, ribbon, satchel_frame
 from examples.firefly.firelight import legs, tripod
 from examples.firefly.performance import LANDING, LAUNCH, REST, RIG, WALK, performance
-from examples.firefly.portrait import eye, mouth, shapes
+from examples.firefly.portrait import eye, mouth, pendant_frame, shapes
 from fableframe import FrameRange, Material, SurfacePin, project, render
 from fableframe.geometry import transform
 from fableframe.production import Take
@@ -110,6 +110,21 @@ class FireflyTests(unittest.TestCase):
                     self.assertLess(height, 0.003)
                     contacts.add(foot.contact)
         self.assertEqual(contacts, {"flat", "heel", "toe"})
+
+    def test_pendants_follow_gravity_and_scarf_lengths_are_constant(self):
+        for t in (0, 0.83, 1.72, 2.19, 3.8, 4.494, 5.86, 6.21, 6.47, 7.498):
+            head = performance(t).pose.matrix("head")
+            for side in (-1, 1):
+                m = pendant_frame(head, side, t)
+                np.testing.assert_allclose(m[:3, 3], (side * 0.808, -0.115, -0.379), atol=1e-6)
+                np.testing.assert_allclose(m[:3, :3].T @ m[:3, :3], np.eye(3), atol=1e-6)
+                self.assertGreater(head[2, :3] @ m[:3, 2], np.cos(np.deg2rad(22)))
+            for j in (0, 1):
+                cloth = ribbon(t, j)
+                path = cloth[:, cloth.shape[1] // 2, :]
+                lengths = np.linalg.norm(np.diff(path, axis=0), axis=1)
+                self.assertAlmostEqual(lengths.sum(), 0.449 + 0.102 * j, places=10)
+                self.assertLess(float(np.ptp(lengths)), 1e-9)
 
     def test_weight_shift_after_stopping_keeps_both_feet_planted(self):
         poses = [performance(t).pose for t in np.linspace(2.5, 7.5, 21)]

@@ -5,13 +5,14 @@ from functools import lru_cache
 
 import numpy as np
 
-from fableframe import merge
+from fableframe import SpringTrack, merge
 from fableframe.biped import FINGERS, SIDES
 from fableframe.geometry import Material as M
 from fableframe.geometry import (
     ball,
     gem,
     hoop,
+    normalize,
     rgb,
     rings,
     spline,
@@ -192,60 +193,145 @@ def coat():
 
 @lru_cache(maxsize=1)
 def collar():
-    # A continuous fold around the neck. Warp both the height and the
-    # cross-section so that the raised layers roll towards the pin.
-    a = np.linspace(-np.pi, np.pi, 115)
-    v = np.linspace(0, 1, 63)[:, None]
-    twist = 0.35 * np.sin(1.59 + a + v * 3.1)
-    fold = v * 3.74 + 0.105 * np.sin(a + v * 1.52) + twist * 0.24
-    puff = 0.009 * np.sin(2 * np.pi * fold) - 0.002 * np.cos(4 * np.pi * fold - 0.67)
-    drop = np.sin(np.pi * v) ** 0.47
-    radius = 0.132 + 0.015 * drop - 0.047 * v + puff * drop
-    y_radius = 0.111 + 0.031 * drop - 0.039 * v + puff * drop
-    z = (
-        -0.024
-        + 0.113 * v
-        + 0.019 * np.sin(a + v * 2)
-        - 0.018 * np.cos(a + 0.13)
-        + 0.007 * np.sin(2 * a - v)
-    )
-    x = radius * np.sin(a)
-    y = 0.01 - y_radius * np.cos(a)
-    dye = rgb("ae211d") + (rgb("fa5d25") - rgb("ae211d")) * v[..., None]
-    weave = ((0.85 + 0.22 * np.sin(fold * 2 * np.pi)) * (1 + 0.07 * np.sin(11 * a)))[..., None]
-    dye = dye * weave
-    pieces = [surface(xyz(x, y, z), dye, M.FABRIC, closed=True)]
-    for j in (53, 56):
-        points = xyz(x[j], y[j], z[j])
-        pieces.append(tube(points, 0.0023, "f6a046", M.FABRIC, n=6))
-
+    # A bias-cut roll. The middle hangs below the shoulders, the high
+    # edge gathers under the pin and the back tucks into the knot.
+    a = np.linspace(-np.pi, np.pi, 191)
+    v = np.linspace(0, 1, 81)[:, None]
+    s, c = np.sin(a), np.cos(a)
+    bib = np.maximum(0, np.cos(a + 0.172)) ** 2.64
+    pin = np.exp(5.2 * (np.cos(a - 0.66) - 1))
+    # Depth, height and width across the rolled lower hem, front and
+    # return. The inner side goes back into the neck so no edge floats.
+    radius, height = spline(
+        [
+            (0.055, 0.01),
+            (0.085, 0.00),
+            (0.119, -0.002),
+            (0.128, 0.032),
+            (0.131, 0.13),
+            (0.128, 0.30),
+            (0.126, 0.49),
+            (0.122, 0.64),
+            (0.118, 0.75),
+            (0.109, 0.87),
+            (0.102, 0.95),
+            (0.091, 1.0),
+            (0.081, 1.005),
+            (0.067, 0.951),
+            (0.055, 0.83),
+            (0.045, 0.63),
+        ],
+        len(v),
+    ).T[:, :, None]
+    low = 0.025 + 0.004 * s - 0.115 * bib - 0.027 * c
+    high = 0.107 - 0.021 * c + 0.012 * np.sin(2 * a - 0.54)
+    height = height + 0.097 * np.sin(a + 1.4) * np.sin(np.pi * height)
+    z = low + (high - low) * height
+    z += 0.014 * np.sin(a - 0.67 + 1.2 * v) * np.sin(v * np.pi)
+    # Compression at the clasp creates diagonal valleys that spread to
+    # the loose edge. Avoid hard transverse ridges around the neck.
+    bias = v + 0.053 * s - 0.03 * np.cos(2 * a + v * 4.1)
+    outer = np.sin(np.pi * v) ** 2
+    valley = np.exp(-(((bias - 0.421 - 0.054 * s) / 0.041) ** 2))
+    valley += 0.64 * np.exp(-(((bias - 0.664 + 0.059 * s) / 0.037) ** 2))
+    puckers = pin * (0.005 * np.sin(41 * v - 4.6 * a) + 0.003 * np.sin(56 * v + 1.47 * a))
+    r = radius - 0.009 * valley + outer * (0.003 * np.sin(6 * a + 8.6 * v) + puckers)
+    r += 0.0105 * (1 - height) * (1 - bib) + 0.009 * np.exp(-(((bias - 0.55) / 0.13) ** 2))
+    x = s * r * (1 - 0.03 * c) - 0.012 * bib * (1 - height)
+    y = -c * (r + 0.014 * bib * outer) - 0.009 * height
+    dye = rgb("ac1428") + (rgb("fa5d21") - rgb("ac1428")) * (0.77 * v[..., None])
+    dye = dye * (1.07 - 0.23 * valley + 0.055 * np.sin(7 * a + 3 * v))[..., None]
+    scarf = xyz(x, y, z)
+    pieces = [surface(scarf, dye, M.FABRIC, closed=True)]
+    for j, width, tint in ((17, 0.00155, "e39538"), (20, 0.00094, "ffb556"), (52, 0.0015, "ffb53b")):
+        pieces.append(tube(scarf[j], width, tint, M.FABRIC, n=7))
     pieces.extend(
         [
-            ball(
-                (0.059, -0.107, 0.007), (0.052, 0.046, 0.04), "cb3527", M.FABRIC, n=27, rot=(-5, 20, 7)
-            ),
-            ball((0.061, -0.148, 0.006), (0.036, 0.012, 0.036), GOLD, M.METAL, n=24),
-            hoop((0.061, -0.157, 0.006), 0.025, 0.003, "ffdd88", M.METAL, rot=(90, 0, 0), n=28),
-            gem((0.061, -0.166, 0.006), (0.023, 0.011, 0.023), "149e9e"),
+            ball((0.07, -0.108, -0.004), (0.044, 0.026, 0.041), "c13322", M.FABRIC, n=30),
+            ball((0.069, -0.127, 0.001), (0.034, 0.009, 0.034), GOLD, M.METAL, n=28),
+            hoop((0.069, -0.134, 0.001), 0.029, 0.0024, "ffdf80", M.METAL, rot=(90, 0, 0), n=34),
+            ball((0.069, -0.136, 0.001), (0.026, 0.007, 0.026), "166073", M.METAL, n=28),
+            gem((0.069, -0.147, 0.001), (0.012, 0.0065, 0.012), "1be1c8"),
         ]
     )
+    for i in range(8):
+        t = i * np.pi / 4
+        size = 0.021 if i % 2 == 0 else 0.015
+        point = np.array([np.sin(t), 0, np.cos(t)])
+        pieces.append(
+            ball(
+                np.array([0.069, -0.143, 0.001]) + point * (size * 0.69),
+                (0.0034, 0.002, 0.47 * size),
+                "ffce64",
+                M.METAL,
+                n=12,
+                rot=(0, i * 45, 0),
+            )
+        )
     return merge(pieces)
 
 
+# Side wind, lift and twist at the pin, in degrees. The fabric catches
+# up after the stop, and briefly flares as she turns towards the garden.
+BREEZE = SpringTrack(
+    (-0.38, (21, 33, -5)),
+    (0.53, (30, 42, 17)),
+    (1.38, (17, 26, -8)),
+    (2.12, (30, 38, 13)),
+    (2.4, (45, -7, -11)),
+    (2.78, (29, 10, 4)),
+    (3.67, (33, 3, 10)),
+    (4.38, (24, 11, -7)),
+    (5.34, (19, 17, -19)),
+    (5.92, (23, 12, 4)),
+    (6.28, (15, 23, 11)),
+    (6.91, (29, 5, -12)),
+    (7.4, (19, 27, -2)),
+    (7.83, (37, 8, 24)),
+    frequency=1.27,
+    damping=0.46,
+)
+
+
+def ribbon(t, j):
+    # Integrate unit tangents instead of displacing the tips. Each strip
+    # retains its centreline length during a gust. Parallel transport keeps
+    # the embroidery on the same side of the cloth through a tight turn.
+    u = np.linspace(0, 1, 49)
+    delay = (0.25 + 0.13 * j) * u
+    heading, lift, twist = np.deg2rad([BREEZE.at(t - lag) for lag in delay]).T
+    wave = 6.84 * t - 7.01 * u + 2.98 * j
+    heading += 0.183 * (1 - 2 * j) + 0.107 * np.sin(wave)
+    dip = 1.38 * u + 0.284 * j + 0.386 - lift - 0.17 * np.cos(wave)
+    # A gentle turn back in the hem.
+    dip -= 0.67 * np.exp(-(((u - 0.94) / 0.17) ** 2))
+    tangent = xyz(-np.cos(heading) * np.cos(dip), np.sin(heading) * np.cos(dip), -np.sin(dip))
+    origin = np.array([-0.064, 0.099 + 0.008 * j, 0.055 + 0.006 * j])
+    segments = normalize(tangent[1:] + tangent[:-1]) * ((0.449 + 0.102 * j) / (len(u) - 1))
+    path = origin + np.cumsum(np.vstack(([0, 0, 0], segments)), axis=0)
+    a, b = frames(path[None], normal=(0, 0, 1))
+    roll = (twist + (0.24 * np.cos(wave + 2.42) + 0.56 * (j - 0.38)) * u)[:, None]
+    wide = a[0] * np.cos(roll) + b[0] * np.sin(roll)
+    deep = b[0] * np.cos(roll) - a[0] * np.sin(roll)
+    v = np.linspace(-1, 1, 25)[None]
+    width = 0.041 * (1 + 0.184 * np.sin(np.pi * u) - 0.42 * np.exp(-((u / 0.161) ** 2)))
+    # Keep the sewn centre fixed as the two edges flutter.
+    wave = 0.69 * wave[:, None]
+    fold = 0.0045 * (np.cos(5.42 * v + wave) - np.cos(wave)) * (1 + 0.44 * np.cos(np.pi * u[:, None]))
+    p = (
+        path[:, None]
+        + wide[:, None] * (v * width[:, None])[..., None]
+        + deep[:, None] * fold[..., None]
+    )
+    return p
+
+
 def scarf(t, pose):
-    parts = [collar()]
-    # The scarf is pinned at the nape, the free end lags a travelling wave.
+    parts = [collar(), ball((-0.062, 0.088, 0.064), (0.049, 0.034, 0.057), CAPE, M.FABRIC, n=25)]
     for j in range(2):
-        u = np.linspace(0, 1, 29)[:, None]
-        v = np.linspace(-1, 1, 7)
-        phase = 5.1 * t - 4.7 * u + j * 1.14
-        x = -0.063 - u * (0.321 + 0.062 * j) + 0.057 * u * np.sin(phase)
-        y = 0.075 + u * (0.24 - 0.084 * j) + 0.055 * u * np.cos(phase + 2)
-        z = 0.004 + 0.115 * np.sin(4 * u) - u * (0.184 + 0.13 * j) + u * 0.037 * np.sin(phase)
-        z += 0.023 * (1 - abs(u - 0.72))
-        p = xyz(x + v * 0.013, y + v * 0.012, z + 0.046 * v * (1 - 0.20 * u) + 0.007 * np.cos(v * 5.7))
+        p = ribbon(t, j)
         parts.append(surface(p, "e04021" if j == 0 else CAPE, M.FABRIC))
-        parts.extend(tube(edge, 0.0038, GOLD, M.FABRIC, n=6) for edge in (p[:, 0], p[:, -1]))
+        parts.extend(tube(edge, 0.0021, GOLD, M.FABRIC, n=6) for edge in (p[:, 1], p[:, -2], p[-2]))
     frame = pose.matrix("chest")
     frame[:3, 3] = pose.point("neck")
     return merge(parts).moved(frame @ transform((0, 0, -0.079)))
