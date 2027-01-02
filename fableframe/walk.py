@@ -30,6 +30,81 @@ class Foot:
         return self.axes @ offset + self.ankle
 
 
+class Sole:
+    """Roll a rigid shoe over a level floor without sliding.
+
+    Model the boot in ankle space, with the toe facing -Y. The lower hull
+    of its YZ projection determines which tread point supports each pitch.
+    Width is irrelevant on level ground with no sideways tilt.
+    """
+
+    def __init__(self, mesh):
+        points = np.asarray(mesh.vertices, dtype=float)
+        if (
+            points.ndim != 2
+            or points.shape[1] < 3
+            or not len(points)
+            or not np.isfinite(points[:, :3]).all()
+        ):
+            raise ValueError("A sole needs finite 3D points in ankle space")
+        # For equal Y positions, only the lowest Z can carry the load.
+        order = np.lexsort((points[:, 2], points[:, 1]))
+        profile = []
+        for i in order:
+            y, z = points[i, 1:3]
+            if profile and y == profile[-1][0]:
+                continue
+            while len(profile) >= 2:
+                u, v = profile[-2]
+                a, b = profile[-1]
+                if (a - u) * (z - b) > (b - v) * (y - a):
+                    break
+                profile.pop()
+            profile.append((y, z))
+        if len(profile) < 2 or min(z for _, z in profile) >= 0:
+            raise ValueError("A sole must extend below the ankle and have a length")
+
+        # As pitch increases the support walks from the heel towards the toe.
+        # The ankle's horizontal derivative per radian equals the rotated
+        # height of the current pivot, so the pivot itself has zero velocity.
+        self.profile = np.array(profile[::-1])
+        dy, dz = np.diff(self.profile, axis=0).T
+        self.breaks = np.arctan2(dz, -dy)
+        self.travel = np.r_[0, np.cumsum(dy * np.cos(self.breaks) - dz * np.sin(self.breaks))]
+        self.rest = self._offset(0)[0]
+
+    def _offset(self, angle):
+        i = np.searchsorted(self.breaks, angle)
+        y, z = self.profile[i]
+        a, b = cos(angle), sin(angle)
+        return self.travel[i] - y * a + z * b, -y * b - z * a
+
+    def at(self, mark, *, pitch=0, yaw=0, lift=0):
+        """Return a Foot rolling about a floor mark, optionally lifted into the air.
+
+        The mark is the point below the ankle with a flat sole. Pitch and
+        yaw use degrees. The lift is clearance above the floor in metres.
+        """
+        mark = np.asarray(mark, dtype=float)
+        if (
+            mark.shape != (3,)
+            or not np.isfinite(mark).all()
+            or not -90 < pitch < 90
+            or not isfinite(yaw)
+            or not isfinite(lift)
+            or lift < 0
+        ):
+            raise ValueError(
+                "Expected a finite mark, pitch within a quarter turn, yaw and nonnegative lift"
+            )
+        offset, height = self._offset(radians(pitch))
+        dy = offset - self.rest
+        a = radians(yaw)
+        where = np.add(mark, (-sin(a) * dy, cos(a) * dy, height + lift))
+        contact = None if lift else "toe" if pitch > 0 else "heel" if pitch < 0 else "flat"
+        return Foot(tuple(where), pitch, yaw, contact)
+
+
 class Walk:
     """Sample a walk on a level path, including double support and a rolling sole.
 
@@ -162,9 +237,34 @@ class Walk:
             angles["elbow." + name] = (-16 - swing * (8 + 7 * forward), 0, 0)
         pose.turn_many(angles)
 
+        return self._solve(pose, feet, axes, self.length * (0.036 + 0.022 * bob), crouch)
+
+    def place(self, pose, feet, *, heading=0, crouch=0):
+        """Set hand-animated foot targets on an existing pose, before hand IK.
+
+        Use a mapping of R and L to Foot. Heading sets the knee direction,
+        in degrees. The root lowers as needed to let both legs reach. The
+        optional extra crouch is in metres. Modify the pose and return it.
+        """
+        if pose.skeleton is not self.body or set(feet) != {"R", "L"}:
+            raise ValueError("Both feet and a pose on this skeleton are required")
+        if not 0 <= crouch <= 0.35 * self.length or not isfinite(heading):
+            raise ValueError("Use a moderate crouch and a finite heading")
+        for foot in feet.values():
+            if (
+                not isinstance(foot, Foot)
+                or np.shape(foot.ankle) != (3,)
+                or not np.isfinite(foot.ankle).all()
+                or not isfinite(foot.pitch)
+                or not isfinite(foot.yaw)
+            ):
+                raise ValueError("Use finite ankle positions and orientations")
+        _, axes = self._world((0, 0, 0), heading)
+        return self._solve(pose, feet, axes, 0, crouch)
+
+    def _solve(self, pose, feet, axes, drop, crouch):
         # Lower the root before solving either leg. A smooth minimum
         # blends the two reach constraints as the supporting foot changes.
-        drop = self.length * (0.036 + 0.022 * bob)
         for _, name in SIDES:
             dx, dy, dz = pose.point("hip." + name) - feet[name].ankle
             length = self.dimensions[name][3] * 0.998
@@ -175,6 +275,10 @@ class Walk:
             width = self.length * 0.018
             blend = max(0, width - abs(drop - minimum))
             drop = max(minimum, drop) + blend * blend / (4 * width)
+        for _, name in SIDES:
+            hip_height = pose.point("hip." + name)[2] - drop - crouch
+            if hip_height <= feet[name].ankle[2]:
+                raise ValueError("Keep the feet below the hips")
         pose.translate_root((0, 0, -drop - crouch))
         for side, name in SIDES:
             foot = feet[name]

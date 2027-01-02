@@ -448,6 +448,31 @@ Return it to zero before lifting a foot again. For weight transfer, pass
 actor's left and 70 mm forward. The legs solve again with the same foot
 targets, including on rotated paths.
 
+### Rolling a modeled shoe
+
+For a lunge or a stagger, set both foot marks directly. Build a `Sole`
+from each rigid shoe in ankle coordinates. Hold the mark and yaw
+constant during contact. A positive pitch rolls forward onto the toe.
+A negative pitch rocks back onto the heel. Lift is the gap between the
+lowest point of the rotated shoe and the level floor, in metres.
+
+```python
+from fableframe import Sole, Walk
+
+legs = Walk(rig)
+shoe = Sole(boot)
+feet = {
+    "R": shoe.at((-0.15, 0.21, 0), pitch=17, yaw=-13),
+    "L": shoe.at((0.13, -0.28, 0), yaw=7),
+}
+legs.place(pose, feet, crouch=0.06)
+```
+
+`Sole` follows the lower outline of the actual tread as the support
+changes. It assumes no sideways roll. `Walk.place` adjusts the existing
+pose, lowering the root to keep both legs within reach. Do this before
+solving hand contacts or aiming the eyes.
+
 ### Keeping a point on the skin
 
 Use a [surface pin](fableframe/contact.py) to attach a small prop to a

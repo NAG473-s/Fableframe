@@ -12,7 +12,7 @@ from .geometry import Material, Mesh, merge
 from .lamps import Lamp, blackbody
 from .renderer import Camera, Lighting, develop, render
 from .skeleton import Joint, Pose, Skeleton, Skin
-from .walk import Foot, Walk
+from .walk import Foot, Sole, Walk
 
 __all__ = [
     "Anatomy",
@@ -34,6 +34,7 @@ __all__ = [
     "Shot",
     "Skeleton",
     "Skin",
+    "Sole",
     "SpringTrack",
     "StackedViews",
     "SurfacePin",
