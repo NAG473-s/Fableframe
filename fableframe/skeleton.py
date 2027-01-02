@@ -8,7 +8,7 @@ space. Solvers accept world-space goals.
 """
 
 from dataclasses import dataclass
-from math import atan2, cos, isfinite, sin, sqrt
+from math import atan2, cos, isfinite, radians, sin, sqrt
 
 import numpy as np
 
@@ -233,6 +233,42 @@ class Pose:
         self.local[b, :3, :3] = second
         self._update(a)
         return self.point(end)
+
+    def swivel(self, start, middle, end, degrees):
+        """Swing an elbow or knee about the line between two fixed joints.
+
+        Positive angles follow the right-hand rule from start to end.
+        The end joint retains its world orientation, so a held prop or
+        planted sole stays put. This is a relative edit to the current pose.
+        Nonzero swings need a rigid chain with distinct start and end points.
+        """
+        sk = self.skeleton
+        a, b, c = (sk.index[j] for j in (start, middle, end))
+        if sk.parents[c] != b or sk.parents[b] != a:
+            raise ValueError("Swivel requires a direct parent, child and grandchild")
+        if not isfinite(degrees):
+            raise ValueError("Swivel angle must be finite")
+        if degrees % 360 == 0:
+            return self
+
+        # Work in the parent frame. The start and middle frames rotate
+        # together so the middle joint's local angle does not change.
+        for joint in (a, b):
+            axes = self.world[joint, :3, :3]
+            if np.linalg.det(axes) <= 0 or np.max(abs(axes.T @ axes - np.eye(3))) > 1e-5:
+                raise ValueError("Swivel requires a rigid limb")
+        upper = self.local[a, :3, :3]
+        lower = upper @ self.local[b, :3, :3]
+        x, y, z = unit(upper @ sk.offset[b] + lower @ sk.offset[c])
+        axis = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+        angle = radians(degrees % 360)
+        swing = np.eye(3) + sin(angle) * axis + (1 - cos(angle)) * (axis @ axis)
+        # Undo the rotation in the distal bone's own coordinate system.
+        grip = np.linalg.solve(swing @ lower, lower @ self.local[c, :3, :3])
+        self.local[c, :3, :3] = grip
+        self.local[a, :3, :3] = swing @ upper
+        self._update(a)
+        return self
 
     def deform_matrix(self, joint):
         """Map a rigid part authored in bind coordinates to the current pose."""

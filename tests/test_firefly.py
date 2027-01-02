@@ -202,6 +202,19 @@ class FireflyTests(unittest.TestCase):
             else:
                 self.assertFalse(nearby.any(), t)
 
+    def test_resting_the_hand_does_not_force_the_wrist_sideways(self):
+        for t in (2.85, 2.94, 3.53, 4.12, LANDING, 4.88, 5.38, 5.92, 6.35, 7.12):
+            p = performance(t).pose
+            for side in "LR":
+                wrist = p.matrix("wrist." + side)
+                forearm = p.matrix("elbow." + side)[:3, 2]
+                # Measure the direction of the forearm in the hand frame.
+                # This separates lateral deviation from turning the palm up.
+                x, y, z = wrist[:3, :3].T @ forearm
+                limit = 14 if side == "R" and t <= 5.94 else 18.5
+                self.assertLess(abs(np.degrees(np.arcsin(np.clip(x, -1, 1)))), limit, (t, side))
+                self.assertLess(abs(np.degrees(np.arctan2(y, z))), 46, (t, side))
+
     def test_landing_follows_the_moving_palm(self):
         offsets = []
         for t in (LANDING, 4.77, 5.18, 5.59, LAUNCH):

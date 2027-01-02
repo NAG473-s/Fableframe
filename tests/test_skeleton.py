@@ -79,6 +79,69 @@ class SkeletonTests(unittest.TestCase):
             self.assertAlmostEqual(np.linalg.norm(pos - p.point("elbow.R")), lengths[1])
             self.assertTrue(np.isfinite(p.world).all())
 
+    def test_swivel_follows_the_right_hand_rule_and_preserves_a_grip(self):
+        names = ("shoulder", "elbow", "wrist")
+        arm = Skeleton(
+            (
+                Joint("root", None, (0, 0, 0)),
+                Joint("shoulder", "root", (0, 0, 0)),
+                Joint("elbow", "shoulder", (1, 0, 1)),
+                Joint("wrist", "elbow", (0, 0, 2)),
+                Joint("grip", "wrist", (0.25, 0.1, 2.3)),
+            )
+        )
+        p = arm.pose(at=(1, 2, 0), rot=(30, -20, 72)).turn("wrist", (44, 12, 27))
+        original = p.world.copy()
+        self.assertIs(p.swivel(*names, 90), p)
+        np.testing.assert_allclose(p.point("elbow"), p.point("root", (0, 1, 1)), atol=1e-12)
+        np.testing.assert_allclose(p.world[3:], original[3:], atol=1e-12)
+        p.swivel(*names, -90)
+        np.testing.assert_allclose(p.world, original, atol=1e-12)
+        current = p.local.copy()
+        p.swivel(*names, 720)
+        np.testing.assert_array_equal(p.local, current)
+
+    def test_knee_swivel_after_ik_keeps_the_sole_planted(self):
+        p = self.body.pose(rot=(5, -12, 29))
+        names = ("hip.L", "knee.L", "ankle.L")
+        hip = p.point("hip.L")
+        p.reach(*names, np.add(hip, (0.02, -0.08, -0.62)), np.add(hip, (0, -1, 0)))
+        p.orient("ankle.L", np.eye(3))
+        knee = p.point("knee.L")
+        hinge = p.local[self.body.index["knee.L"]].copy()
+        toe = p.matrix("toe.L")
+        for angle in (-14, 33, -8):
+            p.swivel(*names, angle)
+            np.testing.assert_allclose(p.point("hip.L"), hip, atol=1e-12)
+            np.testing.assert_array_equal(p.local[self.body.index["knee.L"]], hinge)
+            np.testing.assert_allclose(p.matrix("toe.L"), toe, atol=1e-12)
+            self.assertGreater(np.linalg.norm(p.point("knee.L") - knee), 0.01)
+
+    def test_invalid_swivels_preserve_the_pose(self):
+        names = ("a", "b", "c")
+        for end in [(0, 0, 2), (0, 0, 0)]:
+            p = Skeleton(
+                [Joint("a", None, (0, 0, 0)), Joint("b", "a", (0, 0, 1)), Joint("c", "b", end)]
+            ).pose()
+            before = p.world.copy()
+            for angle in (np.nan, np.inf, -np.inf):
+                with self.assertRaises(ValueError):
+                    p.swivel(*names, angle)
+            with self.assertRaises(ValueError):
+                p.swivel("a", "c", "b", 1)
+            if end[2] == 0:
+                with self.assertRaises(ValueError):
+                    p.swivel(*names, -7)
+                np.testing.assert_array_equal(p.world, before)
+            else:
+                p.swivel(*names, 35)
+                np.testing.assert_allclose(p.matrix("c"), before[2], atol=1e-12)
+                p.orient("a", np.diag([1, 2, 1]))
+                invalid = p.world.copy()
+                with self.assertRaises(ValueError):
+                    p.swivel(*names, -7)
+                np.testing.assert_array_equal(p.world, invalid)
+
     def test_orientation(self):
         for axes in (basis((0, -1, 0)), align((0, 1, 0), (0, -1, 0)), basis((1, 0, -2))):
             np.testing.assert_allclose(axes @ axes.T, np.eye(3), atol=1e-8)

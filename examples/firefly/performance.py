@@ -132,12 +132,15 @@ def satchel_frame(pose):
 
 def rest_hand(pose, t, settle):
     # Two grips in the bag's local frame. Each key gives wrist position
-    # (mm), Euler rotation (degrees), four finger curls and a thumb curl.
+    # (mm), Euler rotation (degrees), four finger curls, thumb curl and
+    # elbow swivel (degrees). Move the elbow without pulling on the flap.
     grip = curve(t, (2.66, 0), (3.53, 0.9), (4.39, 0.16), (4.72, 0.01), (5.46, 0.93), (5.92, 0.29))
     hold = ease(t, 2.1, 2.85) * (1 - ease(t, 5.94, 6.46))
-    a = np.array([-282.58, -131.46, 98.64, 9.44, 57.26, 164.02, 0.3234, 0.2352, 0.1575, 0.1561, 0.4057])
+    a = np.array(
+        [-260.14, -134.54, 119.89, 9.35, 42.06, 160.61, 0.3579, 0.2551, 0.1356, 0.1413, 0.4179, -12.04]
+    )
     b = np.array(
-        [-273.16, -136.62, 102.18, 9.57, 58.01, 167.68, 0.3039, 0.2143, 0.1618, 0.1208, 0.4518]
+        [-254.31, -138.96, 116.86, 6.90, 43.24, 160.57, 0.3517, 0.2464, 0.1290, 0.1248, 0.4248, -14.58]
     )
     target = a * (1 - grip) + b * grip
     bag = satchel_frame(pose)
@@ -161,6 +164,7 @@ def rest_hand(pose, t, settle):
     normal = pose.matrix("pelvis")[:3, :3] @ transform(rot=(11, twist, 131))[:3, :3]
     pose.orient("wrist.R", normal, weight=ease(t, 1.528, 2.656))
     pose.orient("wrist.R", bag[:3, :3] @ transform(rot=target[3:6])[:3, :3], weight=hold)
+    pose.swivel("shoulder.R", "elbow.R", "wrist.R", hold * target[-1])
     curls = {}
     for i, digit in enumerate((*FINGERS, "thumb")):
         curl = curve(
@@ -319,6 +323,10 @@ def performance(t):
         # Palm normal -Y rotates toward +Z, fingers point toward the centre line.
         end = transform(rot=hand_angle(t))[:3, :3]
         pose.orient("wrist.L", end, weight=raise_arm)
+        # Open the elbow before turning the palm up. Rotate around the line
+        # to the wrist so the landing point and the insect stay in place.
+        swivel = curve(t, (2.31, 0), (2.94, 15), (3.4, 8), (4.39, 5), (5.38, 1), (6.28, 13), (7.5, 6))
+        pose.swivel("shoulder.L", "elbow.L", "wrist.L", swivel)
     offer(pose, t, raise_arm)
     palm = pose.point("wrist.L", PERCH)
     approach = curve(
