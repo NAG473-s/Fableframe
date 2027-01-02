@@ -172,9 +172,12 @@ shot 4 for the shift in focus from the insect to her eyes.
   the firefly.
 - [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
   shoulder girdle and hips. Each sleeve bends as a single piece, gathering
-  on the inside of the elbow. Individual finger cues ripple through the hand
-  as the beetle settles. Spring tracks drive the loose hair, hanging
-  earrings and two scarf ends. The ribbons bend at constant centreline length.
+  on the inside of the elbow. The [hand model](examples/firefly/hands.py)
+  joins the fingers to the palm with three curved webs. Each nail follows
+  the bent finger surface from cuticle to tip. Individual finger cues
+  ripple through the hand as the beetle settles. Spring tracks drive the
+  loose hair, hanging earrings and two scarf ends. The ribbons bend at
+  constant centreline length.
 - [Firelight](examples/firefly/firelight.py) moves a warm lamp with the
   beetle's abdomen. Alternating sets of three feet move between
   [surface pins](#keeping-a-point-on-the-skin) as the insect turns.

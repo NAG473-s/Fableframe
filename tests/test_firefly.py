@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Continuity of the five camera setups and their shared character performance."""
 
+import itertools
 import unittest
 from dataclasses import replace
 from hashlib import sha256
@@ -49,7 +50,7 @@ from examples.firefly.portrait import (
     throat,
 )
 from fableframe import Expression, FrameRange, Material, Mouth, SurfacePin, merge, project, render
-from fableframe.geometry import transform
+from fableframe.geometry import surface, transform
 from fableframe.production import Take
 
 
@@ -510,6 +511,51 @@ class FireflyTests(unittest.TestCase):
                 limit = 14 if side == "R" and t <= 5.94 else 18.5
                 self.assertLess(abs(np.degrees(np.arcsin(np.clip(x, -1, 1)))), limit, (t, side))
                 self.assertLess(abs(np.degrees(np.arctan2(y, z))), 46, (t, side))
+
+    def test_palm_and_fingers_share_edges_and_shading_at_the_knuckles(self):
+        for t in (0.32, 1.33, 2.81, 4.52, 5.57, 6.34):
+            p = performance(t).pose
+            for sign in "LR":
+                model = hand(p, sign)
+                v = model.vertices
+                fingers = v[-5 * 81 * 41 :].reshape(5, 81, 41, 12)
+                # Join the 112 original rim edges and both sides of three
+                # eight-edge webs. Never draw the wrap vertex twice.
+                loops = [v[:113], *fingers[:4, 0]]
+                shared = {}
+                for loop in loops:
+                    for a, b in itertools.pairwise(loop):
+                        edge = tuple(sorted((a[:9].tobytes(), b[:9].tobytes())))
+                        shared[edge] = shared.get(edge, 0) + 1
+                self.assertEqual(len(shared), 112 + 3 * 8, (t, sign))
+                self.assertEqual(set(shared.values()), {2})
+                start = len(v) - 5 * 81 * 41
+                faces = model.faces
+                selected = (faces[:, 0] >= start) & (faces[:, 0] < start + 4 * 81 * 41)
+                corners = v[faces[selected], :6]
+                a, b, c = corners[:, :, :3].transpose(1, 0, 2)
+                normal = np.cross(b - a, c - a)
+                self.assertGreater((normal[:, None] * corners[:, :, 3:6]).sum(axis=2).min(), 0)
+
+    def test_nail_beds_follow_the_dorsal_surface_even_on_a_bent_thumb(self):
+        for t in (0.28, 2.88, 4.61, 6.19):
+            for sign in "LR":
+                v = hand(performance(t).pose, sign).vertices
+                nails = v[v[:, 11] == Material.COMPLEXION].reshape(5, 27, 31, 12)
+                shafts = v[-5 * 81 * 41 :].reshape(5, 81, 41, 12)
+                # Each nail rises above the curved dorsal skin. Use a
+                # separate ray test on the actual triangles for the rim
+                # and the interior, independent of the nail coordinates.
+                for grid, finger in zip(nails, shafts, strict=True):
+                    chart = surface(finger[:, :, :3], "ffffff")
+                    rows = grid[[0, 4, 11, 16, 23, 26], 15]
+                    origin = rows[:, :3] + 0.002 * rows[:, 3:6]
+                    pins = SurfacePin.cast_many(chart, origin, -rows[:, 3:6], reach=0.005)
+                    self.assertNotIn(None, pins)
+                    offset = rows[:, :3] - np.stack([pin.point(chart) for pin in pins])
+                    lift = (offset * rows[:, 3:6]).sum(axis=1)
+                    self.assertTrue((lift[[0, -1]] < 0).all())
+                    self.assertTrue(((0.00027 < lift[1:-1]) & (lift[1:-1] < 0.00065)).all())
 
     def test_landing_follows_the_moving_palm(self):
         offsets = []
