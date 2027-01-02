@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from examples import firefly as study
-from examples.firefly.costume import CLASP, SATCHEL, boot, hand, palm, ribbon, satchel_frame
+from examples.firefly.costume import CLASP, SATCHEL, arm, boot, coat, hand, palm, ribbon, satchel_frame
 from examples.firefly.firelight import legs, tripod
 from examples.firefly.performance import LANDING, LAUNCH, PUPIL, REST, RIG, WALK, performance
 from examples.firefly.portrait import eye, mouth, pendant_frame, shapes
@@ -219,6 +219,37 @@ class FireflyTests(unittest.TestCase):
         unshaded = hand(p, "L")
         self.assertLess((model.vertices[:, 6:9] - unshaded.vertices[:, 6:9]).min(), -0.18)
         np.testing.assert_array_equal(original, mesh.vertices)
+
+    def test_sleeve_closes_around_the_arm_and_reaches_the_cuff(self):
+        for t in (0.34, 2.85, 4.65, 5.25, 6.58, 7.5):
+            pose = performance(t).pose
+            for side, sign in ((-1, "R"), (1, "L")):
+                sleeve = arm(pose, side, sign)
+                v = sleeve.vertices
+                np.testing.assert_array_equal(v[v[:, 9] == 0, :6], v[v[:, 9] == 1, :6])
+                elbow = pose.matrix("elbow." + sign)
+                cuff = (v[v[:, 10] == 0, :3] - elbow[:3, 3]) @ elbow[:3, :3]
+                np.testing.assert_allclose(cuff[:, 2], -0.219, atol=1e-6)
+                # A flipped triangle would put a sharp lighting seam across the folds.
+                a, b, c = v[sleeve.faces].transpose(1, 0, 2)
+                face = np.cross(b[:, :3] - a[:, :3], c[:, :3] - a[:, :3])
+                for vertex in (a, b, c):
+                    self.assertTrue(np.all(np.sum(face * vertex[:, 3:6], axis=1) > 0), (t, sign))
+
+    def test_coat_clears_the_leading_thigh(self):
+        for t in (0.33, 0.8, 1.24, 4.8):
+            pose = performance(t).pose
+            cloth = coat().deform(pose)
+            # Sample the original coat panel and the centers of its faces.
+            panel = cloth.vertices[: 34 * 57, :3]
+            triangles = panel[cloth.faces[: 33 * 56 * 2]]
+            points = np.vstack((panel, triangles.mean(axis=1)))
+            for side in "LR":
+                hip = pose.matrix("hip." + side)
+                local = (points - hip[:3, 3]) @ hip[:3, :3]
+                upper = local[(local[:, 2] > -0.07) & (local[:, 2] < 0)]
+                self.assertGreater(len(upper), 0)
+                self.assertGreater(np.linalg.norm(upper[:, :2], axis=1).min(), 0.067, (t, side))
 
     def test_transition_to_the_reach_has_no_pop(self):
         for t in (1.528, 1.58, 1.7, 2.1, 2.4, 2.85, 3.54, LANDING, 5.94, LAUNCH, 6.46):

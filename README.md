@@ -67,7 +67,8 @@ shot 4 for the shift in focus from the insect to her eyes.
   tongue and recessed mouth become visible as the jaw opens. The last
   camera rises with the firefly to keep Mira's expression in view.
   [Costume](examples/firefly/costume.py) binds the coat to the moving torso,
-  shoulder girdle and hips. Individual finger cues ripple through the hand
+  shoulder girdle and hips. Each sleeve bends as a single piece, gathering
+  on the inside of the elbow. Individual finger cues ripple through the hand
   as the beetle settles. Spring tracks drive the loose hair, hanging
   earrings and two scarf ends. The ribbons bend at constant centreline length.
 - [Firelight](examples/firefly/firelight.py) moves a warm lamp with the
@@ -282,6 +283,24 @@ The [human armature](fableframe/biped.py) has 179 joints. The film rigs extend i
 - Let individual fingers lead or follow a gesture. With `fingers(pose, "R", 0.63, curls={"index": 0.0, "thumb": 0.2})`, three fingers close while the index points. Curls range from 0 to 1.
 - Bind vertices to weighted joints with `skeleton.skin(mesh, weights)`, then call `deform(pose)`. Attach rigid equipment to `pose.matrix(joint)`.
 - [Hair guides](fableframe/groom.py) carry the fiber frame along curved paths. The film also uses procedural eyelids, lips and an articulated jaw synchronized to the dialogue.
+
+### Fitted sleeves and joint folds
+
+Use `fableframe.geometry.bend(points, direction, span=0.018, clearance=0.006)`
+on a grid of 3D points in the parent bone's frame. Place the hinge at the
+origin, with the upper arm along positive Z and the forearm along negative
+Z. Supply the new forearm direction in that frame. The straight sections
+meet a circular arc with a common tangent. The inside of the elbow gathers
+along a shorter path than the outside. Pass the result to `surface` to
+recompute the normals.
+
+`span` sets the minimum distance from the joint to the straight sections
+and `clearance` allows room for the inner fold. Both are positive lengths
+in model units. Leave extra length on each side for thick fabric and tight
+bends. The function handles swing only. Apply axial twist separately and
+avoid a full 180-degree reversal where the fold plane is undefined. See
+[Mira's sleeves](examples/firefly/costume.py) for the combined shoulder
+and elbow, with rigid trim and a fitted wrist cuff.
 
 ### Follow-through
 

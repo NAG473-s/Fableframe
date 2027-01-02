@@ -10,6 +10,7 @@ from fableframe.biped import FINGERS, SIDES
 from fableframe.geometry import Material as M
 from fableframe.geometry import (
     ball,
+    bend,
     gem,
     hoop,
     normalize,
@@ -22,6 +23,7 @@ from fableframe.geometry import (
     xyz,
 )
 from fableframe.groom import frames
+from fableframe.skeleton import align
 
 from .performance import PUPIL, RIG, satchel_frame
 from .portrait import SKIN, portrait
@@ -177,7 +179,7 @@ def coat():
     # Let the hem slide behind the satchel. Keep the inside panel loose
     # enough to fan over the thigh below the bottom of the case.
     pinned = smooth((-x - 0.024) / 0.057) * smooth(-mesh.vertices[:, 1] / 0.068)
-    skirt = 0.924 * smooth(-z / 0.104) * (1 - 0.075 * pinned)
+    skirt = 0.924 * smooth((0.054 - z) / 0.142) * (1 - 0.075 * pinned)
     skirt[cloth:] = 0
     spine = smooth((z - 0.09) / 0.15)
     chest = smooth((z - 0.24) / 0.118)
@@ -377,67 +379,83 @@ def boot():
 
 
 @lru_cache(maxsize=2)
-def arm(side):
-    # Sew the sleeve onto a sloping shoulder yoke, in bind coordinates.
-    # The arm can pivot without lifting the entire seam off the coat.
+def pattern(side):
+    # Cut the entire sleeve in the shoulder's bind frame, elbow at zero.
     profile = [
-        (-0.287, 0.046, 0.048),
-        (-0.26, 0.051, 0.049),
-        (-0.209, 0.055, 0.054),
-        (-0.157, 0.054, 0.056),
-        (-0.104, 0.058, 0.058),
-        (-0.063, 0.065, 0.064),
-        (-0.023, 0.069, 0.069),
-        (0.011, 0.064, 0.065),
-        (0.029, 0.049, 0.051),
-        (0.038, 0.031, 0.039),
-        (0.04, 0.003, 0.003),
+        (-0.219, 0.042, 0.043),
+        (-0.163, 0.046, 0.045),
+        (-0.117, 0.048, 0.047),
+        (-0.082, 0.055, 0.054),
+        (-0.053, 0.054, 0.054),
+        (-0.030, 0.051, 0.051),
+        (0.000, 0.049, 0.05),
+        (0.034, 0.05, 0.051),
+        (0.058, 0.053, 0.053),
+        (0.087, 0.055, 0.055),
+        (0.126, 0.054, 0.056),
+        (0.179, 0.058, 0.058),
+        (0.220, 0.065, 0.064),
+        (0.260, 0.069, 0.069),
+        (0.294, 0.064, 0.065),
+        (0.312, 0.049, 0.051),
+        (0.321, 0.031, 0.039),
+        (0.323, 0.003, 0.003),
     ]
-    z, rx, ry = spline(profile, 51).T[:, :, None]
-    a = np.linspace(-np.pi, np.pi, 69)
-    weight = np.clip((z + 0.087) / 0.137, 0, 1)
-    fold = 0.0038 * np.sin(76 * z + np.sin(2 * a) * 1.2) * np.exp(-(((z + 0.231) / 0.036) ** 2))
-    wrinkle = 0.0018 * np.sin(4 * a + 11 * z) + fold
-    dx = (rx + wrinkle) * np.sin(a)
-    x = dx - side * 0.046 * weight**2
+    z, rx, ry = spline(profile, 103).T[:, :, None]
+    a = np.linspace(-np.pi, np.pi, 65)
+    yoke = np.clip((z - 0.196) / 0.137, 0, 1)
+    wrinkle = 0.0016 * np.sin(4 * a + 11 * z)
+    x = (rx + wrinkle) * np.sin(a)
     y = -(ry + wrinkle) * np.cos(a)
-    height = z - side * dx * weight * 0.44
-    mesh = merge(
+    height = z - side * x * yoke * 0.44
+    grid = xyz(x - side * 0.046 * yoke**2, y, height)
+    # Sew a sloping yoke onto the clavicle. Leave the trim on the humerus.
+    w = np.clip((height - 0.201 - side * grid[..., 0] * 0.347) / 0.124, 0, 1)
+    w = w * w * (3 - 2 * w)
+    # A shallow diagonal gather on each side of the inner elbow.
+    diagonal = z + 0.011 * np.sin(2 * a + 0.72) + side * 0.004 * np.sin(a)
+    wrinkle = np.sin(diagonal * 143 + 0.7) * np.exp(-((z / 0.09) ** 2))
+    radial = xyz(np.sin(a), -np.cos(a), 0)
+    return grid, radial, wrinkle, w[..., None]
+
+
+def arm(pose, side, sign):
+    shoulder = pose.matrix("shoulder." + sign)
+    lift = pose.matrix("clavicle." + sign)[:3, :3]
+    elbow = pose.matrix("elbow." + sign)
+    upper = shoulder[:3, :3]
+    d = -upper.T @ elbow[:3, 2]
+    grid, radial, wrinkle, weight = pattern(side)
+    compression = np.clip(radial @ d / max(0.001, np.hypot(*d[:2])), 0, 1)
+    flex = np.sqrt(np.clip((1 + d[2]) / 2, 0, 1))
+    depth = 0.0009 + flex * (0.0008 + 0.0027 * compression)
+    flat = grid + radial * (depth * wrinkle)[..., None]
+    drape = bend(flat, d, span=0.032, clearance=0.011)
+    # Separate the swing of the upper arm from its twist. Distribute
+    # the twist over the shoulder seam and curve the sleeve over the joint.
+    d = -lift.T @ upper[:, 2]
+    twist = align((0, 0, -1), d).T @ lift.T @ upper
+    cloth = drape + RIG.offset[RIG.index["elbow." + sign]]
+    cloth += (1 - weight) * (cloth @ twist.T - cloth)
+    p = bend(cloth, d, span=0.022, clearance=0.008) @ lift.T + shoulder[:3, 3]
+    return surface(p, COAT, M.FABRIC, closed=True)
+
+
+@lru_cache(maxsize=1)
+def trim_rings():
+    return merge(
         [
-            surface(xyz(x, y, height), COAT, M.FABRIC, closed=True),
             hoop((0, 0, -0.106), 0.06, 0.005, GOLD, M.FABRIC),
             hoop((0, 0, -0.118), 0.059, 0.0024, "81e1bd", M.FABRIC),
         ]
     )
-    x, _, z = mesh.vertices[:, :3].T
-    # Upper portion follows the clavicle. Below the trim follow the humerus.
-    w = np.clip((z + 0.082 - side * x * 0.347) / 0.124, 0, 1)
-    w = w * w * (3 - 2 * w)
-    name = "shoulder." + ("R" if side < 0 else "L")
-    return RIG.skin(
-        mesh.place(RIG.bind[RIG.index[name]]),
-        {name: 1 - w, ("clavicle.R" if side < 0 else "clavicle.L"): w},
-    )
 
 
 @lru_cache(maxsize=1)
-def sleeve():
+def cuff():
     return merge(
         [
             ball((0, 0, -0.224), (0.043, 0.043, 0.036), CUFF, M.FABRIC, n=24),
-            loft(
-                [
-                    (-0.239, 0.041, 0.039),
-                    (-0.201, 0.047, 0.044),
-                    (-0.145, 0.046, 0.046),
-                    (-0.069, 0.054, 0.055),
-                    (-0.012, 0.051, 0.052),
-                    (0.014, 0.048, 0.05),
-                    (0.046, 0.032, 0.032),
-                    (0.055, 0.002, 0.002),
-                ],
-                COAT,
-            ),
             loft(
                 [
                     (-0.235, 0.043, 0.045),
@@ -614,9 +632,9 @@ def traveller(acting, t, footprints=None):
         s = "." + sign
         pieces.extend(
             [
-                arm(side).deform(pose),
-                sleeve().moved(pose.matrix("elbow" + s)),
-                ball(pose.point("elbow" + s), (0.049, 0.049, 0.049), COAT, M.FABRIC, n=22),
+                arm(pose, side, sign),
+                trim_rings().moved(pose.matrix("shoulder" + s)),
+                cuff().moved(pose.matrix("elbow" + s)),
                 hand(pose, sign, footprints),
                 boot().moved(pose.matrix("ankle" + s)),
             ]

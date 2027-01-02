@@ -226,6 +226,50 @@ def spline(points, steps):
     return b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a)))
 
 
+def bend(points, direction, *, span=0.018, clearance=0.006):
+    """Wrap a straight limb around a hinge at the origin.
+
+    Model the limb along -Z with the parent above the hinge. Pass the
+    direction of the posed child in the parent's frame. The endpoints
+    outside the bend follow the two bones rigidly, with no axial twist.
+    Both positive lengths are in model units.
+    """
+    p = np.asarray(points, dtype=float)
+    d = np.asarray(direction, dtype=float)
+    if p.shape[-1:] != (3,) or not np.isfinite(p).all():
+        raise ValueError("Expected finite 3D points")
+    for length in (span, clearance):
+        if not (np.isscalar(length) and np.isfinite(length) and length > 0):
+            raise ValueError("Bend span and clearance must be positive finite lengths")
+    if d.shape != (3,) or not np.isfinite(d).all() or not np.any(d):
+        raise ValueError("Expected a finite nonzero child direction")
+    d = d / np.max(np.abs(d))
+    d /= np.linalg.norm(d)
+    sine = np.hypot(d[0], d[1])
+    if sine < 1e-10:
+        if d[2] > 0:
+            raise ValueError("A half turn has no unique bend plane")
+        return p.copy()
+
+    # Each longitudinal line follows a straight, a circular fillet and
+    # another straight. The inside needs a larger setback to keep a
+    # positive arc radius. The outside stretches over the joint instead.
+    down = np.array([0.0, 0.0, -1.0])
+    inward = np.array([d[0] / sine, d[1] / sine, 0.0])
+    angle = np.arctan2(sine, -d[2])
+    half = np.tan(angle * 0.5)
+    h = (p @ inward)[..., None]
+    z = p[..., 2:3]
+    fillet = clearance + 0.5 * (h + np.hypot(h, clearance))
+    setback = span + half * fillet
+    radius = setback / half - h
+    phase = angle * np.clip(0.5 - z / (2 * setback), 0.0, 1.0)
+    # 2 sin²(x / 2) remains accurate for a nearly straight elbow.
+    across = radius * (2 * np.sin(phase * 0.5) ** 2)
+    along = radius * np.sin(phase) - np.maximum(z, setback)
+    return p + inward * across + down * (along + z) + d * np.maximum(0, -z - setback)
+
+
 def tube(path, radius, color, mat=0, n=12, steps=None, up=(0, 0, 1), flat=1):
     """Variable-width sweep using parallel transport along a centerline."""
     p = np.asarray(path, float)
