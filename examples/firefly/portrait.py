@@ -41,18 +41,24 @@ def skull(z):
 def features(x, z, smile=0, drop=0):
     """Forward displacement of bridge, nose, cheeks, philtrum and chin."""
     u = np.abs(x)
-    nose = 0.097 * bump(x, z, 0, -0.061, 0.127, 0.31)
-    nose += 0.149 * bump(x, z, 0, -0.267, 0.147, 0.115)
-    nose += 0.082 * bump(u, z, 0.124, -0.309, 0.073, 0.065)
-    nose -= 0.047 * bump(u, z, 0.103, -0.335, 0.051, 0.028)
+    nose = 0.118 * bump(x, z, 0, -0.071, 0.121, 0.287)
+    nose += 0.143 * bump(x, z, 0, -0.279, 0.124, 0.102)
+    nose += 0.076 * bump(u, z, 0.115, -0.302, 0.065, 0.061)
+    # Recess the nostrils behind a turned alar rim, with a small
+    # columella and a crease beneath each wing of the nose.
+    arch = -0.334 + 0.138 * (u - 0.09)
+    nose -= 0.065 * bump(u, z, 0.094, arch, 0.036, 0.018)
+    nose += 0.033 * bump(x, z, 0, -0.347, 0.041, 0.029)
+    nose -= 0.016 * bump(u, z, 0.169, -0.32, 0.029, 0.052)
     nose -= 0.017 * bump(x, z, 0, -0.428, 0.034, 0.061)
-    cheeks = (0.064 + 0.034 * smile) * bump(u, z, 0.444, -0.294 + 0.047 * smile, 0.263, 0.177)
+    cheeks = (0.072 + 0.043 * smile) * bump(u, z, 0.425, -0.289 + 0.054 * smile, 0.248, 0.169)
+    cheeks += 0.014 * smile * bump(u, z, 0.372, -0.338, 0.122, 0.114)
     sockets = -0.078 * bump(u, z, EYES, -0.026, 0.23, 0.128)
     ridge = 0.043 * bump(u, z, 0.34, 0.173, 0.32, 0.124)
     lips = 0.069 * bump(x, z, 0, -0.517, 0.302, 0.123) - 0.023 * bump(x, z, 0, -0.678, 0.23, 0.049)
     chin = (0.097 - 0.044 * drop) * bump(x, z, 0, -0.804, 0.247, 0.134)
-    corners = -0.019 * smile * bump(u, z, 0.332, -0.472, 0.032, 0.053)
-    fold = -0.012 * smile * bump(u, z, 0.252 - 0.69 * (z + 0.39), -0.414, 0.034, 0.118)
+    corners = -0.029 * smile * bump(u, z, 0.318 + 0.01 * np.sign(x), -0.464, 0.036, 0.054)
+    fold = -0.017 * smile * bump(u, z, 0.248 - 0.68 * (z + 0.39), -0.413, 0.043, 0.122)
     return nose + cheeks + sockets + ridge + lips + chin + corners + fold
 
 
@@ -70,7 +76,10 @@ def tint(x, z):
     base = mix(rgb(SKIN), rgb("f6a07c"), 0.53 * np.exp(-((x / 0.73) ** 2 + (z / 0.83) ** 2)))
     base = mix(base, rgb("e46252"), blush * 0.46 + nose * 0.24 + lip * 0.36)
     base = mix(base, rgb("8f4438"), 0.34 * makeup)
-    return base * (1 - 0.87 * bump(u, z, 0.103, -0.343, 0.049, 0.022)[..., None])
+    arch = -0.336 + 0.138 * (u - 0.09)
+    nostril = bump(u, z, 0.095, arch, 0.035, 0.015)
+    base = mix(base, rgb("571e27"), 0.79 * smooth(1.49 * nostril))
+    return mix(base, rgb("b2503a"), 0.284 * bump(u, z, 0.15, -0.328, 0.043, 0.024))
 
 
 def sculpt(smile=0, drop=0):
@@ -113,13 +122,15 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     u *= side
     z0 = -0.042
     height = 0.094 - 0.016 * smile + 0.018 * raised + 0.029 * gaze[1]
+    # Close a sub-pixel slit before precision collapses the corner triangles.
+    blink = 1.0 if blink >= 0.9995 else blink
     opening = 1 - blink
     arc = np.abs(v) ** 1.3
-    tilt = 0.012 * u
+    tilt = 0.021 * u
     line = z0 + tilt + 0.061 * gaze[1]
-    middle = line - 0.028 * arc
+    middle = line - 0.028 * (1 - u**2)
     top = line + height * arc * (1 - 0.109 * u)
-    bottom = line - (0.068 - 0.023 * smile) * arc * (1 + 0.14 * u)
+    bottom = line - (0.068 - 0.029 * smile) * arc * (1 + 0.17 * u)
     upper = v >= 0
     edge = middle + opening * (np.where(upper, top, bottom) - middle)
     x = side * (EYES + 0.171 * u)
@@ -139,12 +150,15 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
         return y - bulge, uv
 
     result = []
-    center_z = z0 + 0.061 * gaze[1] - 0.028 * blink
-    t = np.linspace(0, 1, 25)[:, None]
-    xx = side * EYES + t * (x - side * EYES)
-    zz = center_z + t * (edge - center_z)
-    yy, uv = cornea(xx, zz)
-    if blink < 0.99999:
+    inner_y, _ = cornea(x, edge)
+    if opening:
+        # Join corresponding upper and lower lid points vertically. A fan
+        # from a single centre would cross the curved slit in a near blink.
+        mid = (len(u) - 1) // 2
+        t = np.linspace(0, 1, 37)[:, None]
+        zz = edge[: mid + 1] * t + edge[mid:][::-1] * (1 - t)
+        xx = np.broadcast_to(x[: mid + 1], zz.shape)
+        yy, uv = cornea(xx, zz)
         # Optical normals follow the eye's rotated axis. Fit a small
         # convex lens over the pigmented iris and keep it clear of the lids.
         axis = np.array([gaze[0], -np.sqrt(max(0, 1 - gaze @ gaze)), gaze[1]])
@@ -154,16 +168,23 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
         normals = normalize(xyz(slope[..., 0], -1, slope[..., 1]) @ axes.T)
         # Tighten the pupil with a soft transition inside the limbal ring.
         uv = uv * (1 + constriction * (1 - smooth((radial - 0.49) / 0.46)))[..., None]
-        corneal_cap = surface(xyz(xx, yy, zz), "388a7b", M.CORNEA, uv=uv, normals=normals, closed=True)
+        corneal_cap = surface(xyz(xx, yy, zz), "388a7b", M.CORNEA, uv=uv, normals=normals)
+        # Each column at a canthus collapses to a point. Only one
+        # triangle of each boundary quad carries visible area.
+        columns = np.arange(len(corneal_cap.faces)) % (2 * mid)
+        corneal_cap.faces = corneal_cap.faces[(columns != 0) & (columns != 2 * mid - 1)]
         result.append(corneal_cap)
 
-    sy = np.sign(v)
     # The tear duct is inset and warm. Bring a small bead of moisture
     # along the lower lid. A crease sinks above the upper tarsal plate.
-    outer_z = edge + sy * np.where(upper, 0.079 + 0.048 * blink, 0.065) * np.abs(v)
-    outer_x = x + side * u**3 * np.where(u > 0, 0.041, 0.023)
+    outward = u**3 * np.where(u > 0, 0.041, 0.023)
+    outer_x = x + side * outward
+    # Carry the slope of a closed blink through the two canthi.
+    # Leave a fine wedge for the leading triangle at each corner.
+    extension = outward * (0.021 + (0.056 * u + 0.0016 * side) * blink) / 0.171
+    outer_z = edge + extension + v * np.where(upper, 0.079 + 0.048 * blink, 0.065)
     outer_y = front(outer_x, outer_z, smile) - 0.004
-    inner_y = yy[-1] - 0.004
+    inner_y -= 0.004
     t = np.linspace(0, 1, 22)[:, None]
     ridge = 1 - u**4
     rx = x + t * (outer_x - x)
@@ -171,11 +192,12 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     ry = inner_y + smooth(t) * (outer_y - inner_y)
     ry -= (np.sin(np.pi * t) * np.where(upper, 0.023, 0.014)) * ridge
     depth = np.exp(-(((t - 0.654 - 0.06 * u) / 0.099) ** 2)) * upper * ridge
-    ry += 0.009 * depth
+    lower = np.exp(-(((t - 0.61 - 0.12 * u) / 0.115) ** 2)) * ~upper * ridge * max(0, smile)
+    ry += 0.01 * depth + 0.006 * lower
     border = tint(outer_x, outer_z)
     dye = np.where(upper[:, None], rgb("8c4537"), rgb("ce7860"))
     pigment = mix(dye, border, smooth(t / 0.79))
-    pigment *= 1 - 0.279 * depth[..., None]
+    pigment *= 1 - 0.279 * depth[..., None] - 0.105 * lower[..., None]
     wet = np.exp(-(((t - 0.14) / 0.071) ** 2)) * ~upper * ridge
     pigment += np.array([0.153, 0.075, 0.062]) * wet[..., None]
     lids = surface(xyz(rx, ry, rz), pigment, M.SKIN, closed=True)
@@ -183,7 +205,9 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
     # either corner. Use the adjacent row there to retain a valid normal.
     corners = np.array([0, (len(u) - 1) // 2, len(u) - 1])
     lids.vertices[corners, 3:6] = lids.vertices[corners + len(u), 3:6]
-    result.extend([lids, seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, 0)])
+    socket = seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, 0)
+    join_skin(lids, socket, v, t, 0.82, 0.24)
+    result.extend([lids, socket])
 
     # Lash roots follow the exact lid edge. The fan swings down with
     # the closing lid. A fine brown margin continues around the corners.
@@ -224,9 +248,9 @@ def eye(skin, side, gaze, blink, raised, smile, constriction=0):
 
     b = np.linspace(-1, 1, 42)
     bx = side * (0.337 + 0.23 * b)
-    bz = 0.149 + 0.062 * (1 - (b - 0.19) ** 2) - 0.023 * b + raised * (0.07 - 0.038 * b)
+    bz = 0.142 + 0.063 * (1 - (b - 0.19) ** 2) - 0.029 * b + raised * (0.089 - 0.049 * b)
     path = xyz(bx, front(bx, bz) - 0.014, bz)
-    thickness = 0.001 + 0.037 * (1 - 0.41 * b) * (1 - b**4) ** 0.45
+    thickness = 0.001 + 0.033 * (1 - 0.408 * b) * (1 - b**4) ** 0.45
     # Hair direction changes from near vertical at the nose to almost flat at
     # the outer end. Individual tips break up the silhouette in close-ups.
     result.append(tube(path, thickness * 0.84, BROW, M.HAIR, n=12, flat=0.62))
@@ -284,17 +308,46 @@ def seam(rim, inner, dye, smile, opening):
     """Fit the last ring of the patch to the moving face, including normals."""
     s = np.linspace(0, 1, 21)[:, None]
     x, y, z = (inner + (rim[:, :3] - inner) * s[..., None]).transpose(2, 0, 1)
-    depth = front(x, z, smile, opening)
+
+    # Reconstruct the rest height of the jaw. Sculpting lowers the
+    # chin when the mouth opens. Evaluating the cheek on the lowered
+    # coordinates again would leave a second jawline at the patch edge.
+    def depth_at(xx, zz):
+        h = zz
+        if opening:
+            for _ in range(5):
+                h = zz + 0.083 * opening * smooth((-h - 0.45) / 0.35)
+        return front(xx, h, smile, opening)
+
+    depth = depth_at(x, z)
     w = smooth(s)
     y = depth + (y[0] - depth[0]) * (1 - w) + (y[-1] - depth[-1]) * w
     color = mix(dye, tint(x, z), smooth(s / 0.57))
     color = mix(color, rim[:, 6:9], smooth((s - 0.57) / 0.43))
-    patch = surface(xyz(x, y, z), color, M.SKIN, closed=True)
+    # Evaluate derivatives in face space. UV lines fan out widely
+    # towards the corners, so differencing in UV would imprint the grid.
+    delta = 0.0007
+    dx = depth_at(x + delta, z) - depth_at(x - delta, z)
+    dz = depth_at(x, z + delta) - depth_at(x, z - delta)
+    normals = normalize(xyz(dx, -2 * delta, dz))
+    patch = surface(xyz(x, y, z), color, M.SKIN, normals=normals, closed=True)
     end = patch.vertices[-len(rim) :]
-    if np.sum(end[:, 3:6] * rim[:, 3:6]) < 0:
-        patch.vertices[:, 3:6] *= -1
     end[:, :9] = rim[:, :9]
     return patch
+
+
+def join_skin(roll, patch, v, t, start, corner):
+    """Match the outer ring and turn smoothly around a lip or eyelid corner."""
+    # The radial grid winds towards +Y. Face the normals forward and blend
+    # back to the surrounding skin at the perimeter and where the two halves
+    # close. Otherwise the rolled edges can make a black seam in profile.
+    n = len(v)
+    normals = roll.vertices.reshape(len(t), n, 12)[..., 3:6]
+    rim = patch.vertices[:n]
+    blend = smooth((t - start) / (1 - start))
+    blend = 1 - (1 - blend) * smooth(np.abs(v) / corner)
+    normals[:] = normalize(mix(-normals, rim[:, 3:6], blend))
+    roll.vertices[-n:, :9] = rim[:, :9]
 
 
 def mouth(skin, expression):
@@ -302,21 +355,21 @@ def mouth(skin, expression):
     shape = expression.mouth
     smile = expression.smile
     opening = shape.opening * (1 - shape.seal)
-    width = 0.233 + 0.066 * smile + 0.028 * shape.spread - 0.079 * shape.roundness
-    rim, u, v = open_rim(skin, 69, 251, 28, 54, 39)
-    gap = (0.004 + 0.19 * opening + 0.013 * max(0, smile)) * (1 - shape.seal)
+    width = 0.216 + 0.064 * smile + 0.028 * shape.spread - 0.092 * shape.roundness
+    rim, u, v = open_rim(skin, 74, 246, 28, 60, 47)
+    gap = (0.002 + 0.207 * opening + 0.016 * max(0, smile)) * (1 - shape.seal)
     roundness = shape.roundness
     side = expression.asymmetry
 
     def margins(q, bow):
         # The corners rise at different speeds, with a shallower groove
         # along the lower lip and two peaks at the centre of the upper lip.
-        line = -0.544 + 0.083 * smile * q * q + side * 0.048 * q + 0.013 * smile
-        line -= 0.0052 * np.exp(-((q / 0.183) ** 2))
+        line = -0.544 + 0.077 * smile * q * q + side * 0.032 * q + 0.011 * smile
+        line -= 0.0042 * np.exp(-((q / 0.183) ** 2))
         return line + 0.22 * gap * bow, line - 0.78 * gap * bow
 
     def lips(q):
-        bow = np.maximum(0, 1 - q * q) ** 0.688
+        bow = np.maximum(0, 1 - q * q) ** (0.77 - 0.21 * roundness)
         return (*margins(q, bow), bow)
 
     top, bottom, _ = lips(u)
@@ -328,9 +381,13 @@ def mouth(skin, expression):
     protrude = 0.004 + (0.031 + 0.032 * roundness) * strength
     y = front(x, z, smile, opening) - protrude
     accent = 0.016 * np.exp(-(((np.abs(u) - 0.287) / 0.175) ** 2))
-    thickness = np.where(upper, 0.039 + accent, 0.054 + 0.004 * opening)
-    outer_z = z + direction * thickness * np.abs(v) ** 1.39
-    outer_x = x + 0.035 * u**3
+    thickness = np.where(upper, 0.044 + accent, 0.061 + 0.005 * opening)
+    # Carry the slope of the smile through the roll. Without this
+    # offset the lip can fold over itself near a raised corner.
+    wide = 0.0215 * u**3
+    slope = (0.154 * smile * u + side * 0.032) / width
+    outer_z = z + wide * slope + direction * thickness * np.abs(v) ** 0.91
+    outer_x = x + wide
     outer_y = front(outer_x, outer_z, smile, opening) - 0.004
     t = np.linspace(0, 1, 18)[:, None]
     xx = x + t * (outer_x - x)
@@ -343,14 +400,14 @@ def mouth(skin, expression):
     pigment = mix(pigment, border, smooth((t - 0.568) / 0.432))
     shine = np.exp(-(((t - 0.42) / 0.15) ** 2 + ((u + 0.073) / 0.35) ** 2)) * (v < 0)
     pigment += np.array([0.081, 0.043, 0.033]) * shine[..., None]
-    parts = [
-        surface(xyz(xx, yy, zz), pigment, M.SKIN, closed=True),
-        seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening),
-    ]
+    rolls = surface(xyz(xx, yy, zz), pigment, M.SKIN, closed=True)
+    cheeks = seam(rim, xyz(outer_x, outer_y, outer_z), border, smile, opening)
+    join_skin(rolls, cheeks, v, t, 0.64, 0.29)
+    parts = [rolls, cheeks]
 
     # Retreat from the lip margin into a dark bowl. The teeth hide behind
     # the upper lip when she closes her mouth.
-    center = -0.544 + 0.013 * smile - 0.28 * gap
+    center = -0.544 + 0.011 * smile - 0.28 * gap
     radius = np.sqrt(np.maximum(0, 1 - t * t))
     bowl = xyz(x * t, -0.765 + (y + 0.765) * t**3 + 0.064 * radius, center + (z - center) * t)
     parts.append(surface(bowl, mix(rgb("250f1d"), rgb("622532"), t**5), M.MATTE, closed=True))
@@ -363,19 +420,19 @@ def mouth(skin, expression):
     # individual teeth visible as one continuous, warm band in a wide shot.
     groove = np.exp(-((np.sin(q * np.pi * 3.45) / 0.146) ** 2))
     teeth = smooth((opening + 0.25 * max(0, smile) - 0.098) / 0.245)
-    edge = hi - (0.021 + 0.033 * max(0, smile) + 0.016 * opening) * lift * teeth
-    edge += 0.0026 * groove + 0.012 * (1 - teeth) + 0.012 * q**6
+    edge = hi - (0.012 + 0.039 * max(0, smile) + 0.011 * opening) * lift * teeth
+    edge += 0.0038 * groove + 0.018 * (1 - teeth) + 0.016 * q**4
     tx = width * q
     ty = front(tx, hi, smile, opening) - (0.004 + (0.031 + 0.032 * roundness) * (1 - q**4))
     z = edge + (0.039 + hi - edge) * h
-    y = ty + 0.029 + 0.007 * (2 * h - 1) ** 4 + 0.0031 * groove + 0.108 * h**2
-    tooth_color = mix(rgb("995751"), rgb("fff6df"), (1 - 0.114 * groove) * smooth((0.957 - h) / 0.48))
-    tooth_color *= (1 - 0.26 * q**4)[..., None]
+    y = ty + 0.034 + 0.024 * q**4 + 0.007 * (2 * h - 1) ** 4 + 0.0039 * groove + 0.108 * h**2
+    tooth_color = mix(rgb("995751"), rgb("f7ead8"), (1 - 0.193 * groove) * smooth((0.957 - h) / 0.48))
+    tooth_color *= (1 - 0.51 * q**4)[..., None]
     parts.append(surface(xyz(tx, y, z), tooth_color, M.MATTE))
     # The tongue lifts separately for consonants and retreats on closure.
     tx = 0.76 * width * q
     _, lo, _ = lips(tx / width)
-    tz = lo - 0.059 + h * (0.059 + (0.063 * shape.tongue + 0.039 * opening) * lift)
+    tz = lo - 0.059 + h * (0.054 + (0.063 * shape.tongue + 0.028 * opening) * lift)
     tz -= 0.004 * np.exp(-((q / 0.11) ** 2))
     ty = front(tx, lo, smile, opening) + 0.029 + 0.053 * q * q + 0.044 * (1 - h) ** 2
     parts.append(surface(xyz(tx, ty, tz), mix(rgb("75243b"), rgb("e76e73"), h), M.SKIN))

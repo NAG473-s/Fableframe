@@ -86,6 +86,29 @@ class FireflyTests(unittest.TestCase):
                 self.assertGreater(sum(row.tobytes() in known for row in mesh.vertices[:, :9]), 250)
         self.assertEqual(len(shapes().deform().faces), original)
 
+    def test_facial_surfaces_do_not_turn_inside_out(self):
+        def check(mesh, columns, rows, inner):
+            # In head space every triangle on the front chart should
+            # cover a positive area, even when the lid is almost closed.
+            v = mesh.vertices
+            start = np.flatnonzero(v[:, 11] == Material.SKIN)[0]
+            end = start + columns * rows
+            faces = mesh.faces[(mesh.faces < end).all(axis=1)]
+            a, b, c = v[faces, :3].transpose(1, 0, 2)
+            self.assertTrue(np.all(np.cross(b - a, c - a)[:, 1] > 0))
+            rings = v[start:end].reshape(rows, columns, 12)
+            np.testing.assert_array_equal(rings[inner - 1, :, :9], rings[inner, :, :9])
+            self.assertGreater((rings[1:, :, 3:6] * rings[:-1, :, 3:6]).sum(axis=2).min(), 0.4)
+
+        for t in (0, 1.84, 5.19, 6.46, 7.5):
+            expression = performance(t).face
+            skin = shapes().deform(smile=max(0, expression.smile), open=expression.mouth.opening)
+            check(mouth(skin, expression), 409, 39, 18)
+        for side in (-1, 1):
+            for blink in (0, 0.5, 0.91, 0.99, 0.999, 0.99999, 1):
+                skin = shapes().deform(smile=0.64)
+                check(eye(skin, side, np.array([-0.31, 0.27]), blink, 0.29, 0.64), 273, 43, 22)
+
     def test_farewell_keeps_the_expression_visible(self):
         for t in np.linspace(6.25, 7.499, 20):
             a = performance(t)
